@@ -1,0 +1,29 @@
+# Go build output and test artefacts
+/bin/
+/dist/
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Never commit keys, certificates, client secrets or environment files
+*.p8
+*.pem
+*.key
+.env
+.env.*
+.ask/
+ask-states.json
+
+# OpenTofu working files (lock files are committed, state never is)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
