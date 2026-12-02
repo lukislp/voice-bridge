@@ -1,7 +1,7 @@
 # ADR 0001: Voice-bridge architecture and the account-linking contract
 
-- Status: proposed
-- Date: 2026-12-02
+- Status: accepted
+- Date: 2026-12-02 (proposed); accepted 2026-12-02 with the decisions of section 20
 
 ## Context
 
@@ -59,7 +59,8 @@ uses the same browser hops (`studylife-alexa`, `oauth_provider.py`, `/authorize`
 domain the skill does not list, and passkeys in the Alexa app's in-app browser, are therefore treated
 as **evidenced**, not as open risks.
 
-Everything below is proposed by this ADR and open to review, unless it restates a row above.
+Everything below was proposed by this ADR; the owner accepted it on 2026-12-02 together with the
+answers of section 20.
 
 ## 2. Layers and repository layout
 
@@ -91,7 +92,7 @@ edge/                        Cloudflare Worker for the link host
 | `skills/studyatrium/skill-package/` | The Alexa skill package in ASK CLI layout: `skill.json` (manifest, without secrets) and `interactionModels/custom/<locale>.json`. |
 | `skills/studyatrium/profile.json` | The instance profile of section 3. |
 
-One Go module for the whole repository is proposed. A skill becomes a module of its own only if it
+One Go module serves the whole repository. A skill becomes a module of its own only if it
 ever needs its own release cycle or licence.
 
 Rules, enforced in CI (depguard rules in `.golangci.yml` plus `internal/architecture` tests, as
@@ -143,19 +144,19 @@ flow and the same skills interface where it fits.
 The profile is reviewed configuration, built into the instance's package (as push-relay's
 `profiles/<app>.json`). It holds no user data and no secret.
 
-| Field | Meaning (StudyAtrium value, proposed) |
+| Field | Meaning (StudyAtrium value) |
 | --- | --- |
 | `app_id` | Key in the AAD of every token (`studyatrium`). |
 | `platform` | `alexa`. |
 | `skill_id` | The only skill id the skill function accepts (`amzn1.ask.skill.…`, set when the skill exists). |
-| `link_host` | Host of the Worker (`voice.studyatrium.app`, proposal Q1). |
+| `link_host` | Host of the Worker (`voice.studyatrium.app`, decision Q1). |
 | `alexa.client_id` | The client id Alexa sends; public. The client secret comes from the key source. |
 | `alexa.redirect_uris` | The redirect URLs the developer console shows (one per Alexa region, for example `https://layla.amazon.com/api/skill/link/<vendor id>`). Exact match. |
-| `alexa.client_auth` | `basic` (HTTP Basic, proposed) or `body`. |
-| `server.client_id` | The built-in OAuth client on the user's server (`studyatrium-alexa`, proposal Q6). |
+| `alexa.client_auth` | `basic` (HTTP Basic, used by StudyAtrium) or `body`. |
+| `server.client_id` | The built-in OAuth client on the user's server (`studyatrium-alexa`, decision Q6). |
 | `server.paths` | `connect` (`/connect/client/{client_id}`), `client_info` (`/api/auth/oauth-clients/{client_id}`), `exchange` (`/api/auth/assertion-exchange`), `whoami` (`/api/auth/whoami`), `version` (`/api/system/version`). |
 | `server.api_key_header` | `X-Api-Key`. |
-| `server.ports` | Allowed ports (`[443]`, proposal Q2). |
+| `server.ports` | Allowed ports (`[443]`, decision Q2). |
 | `server.hosts` | Optional `allow` and `deny` host suffix lists (empty `allow` means any public host). |
 | `server.max_origin_length` | Cap on the origin (200 characters), which bounds the token length. |
 | `locales` | Supported locales and the language fallback (section 9.2). |
@@ -202,7 +203,7 @@ vb1.<type>.<kid>.<b64(nonce ‖ ciphertext ‖ tag)>
 | `s` | `as` Alexa `state` (at most 1,024 bytes), `ri` index of the Alexa redirect URI in the profile, `cc` Alexa `code_challenge`, `o` server origin, `n` 16-byte nonce, `exp` | 10 minutes |
 | `c` | `k` server API key, `o` origin, `u` server user id, `tz` time zone, `cc`, `ri`, `iat`, `exp` | 5 minutes |
 | `a` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 1 hour (`expires_in: 3600`, Amazon's minimum) |
-| `r` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 365 days, sliding: each refresh issues a new one (proposal Q3) |
+| `r` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 365 days, sliding: each refresh issues a new one (decision Q3) |
 
 The PKCE verifier toward the user's server is `b64(HMAC-SHA-256(K_pkce(kid), "pkce" ‖ 0x00 ‖ n))`
 (43 characters). It is never sent to the browser; the callback recomputes it from the nonce inside
@@ -293,7 +294,7 @@ Alexa     ──(8)──▶ Worker ──▶ link fn  POST /oauth/token (refres
    key: the link ends, as Amazon expects `invalid_grant` only when the link should break). Success
    issues a new `a` and a new `r` with the time zone just read. A timeout, a network failure or a
    `5xx` still issues new tokens, carrying over the time zone of the old refresh token
-   (proposal Q4): an unreachable server must not end a link, and a revoked key is caught at the next
+   (decision Q4): an unreachable server must not end a link, and a revoked key is caught at the next
    skill request anyway.
 
 Errors of the token endpoint follow RFC 6749, section 5.2. `invalid_grant` is used only when the
@@ -369,7 +370,7 @@ Alexa calls the skill function through the Alexa Skills Kit trigger
    and a short spoken prompt. The skill runs only with an opened token.
 
 Skill events (enable, disable, link, unlink) are not subscribed in v1: there is nothing to clean up
-(proposal Q13).
+(decision Q13).
 
 ## 9. The StudyAtrium skill
 
@@ -404,7 +405,7 @@ Today every locale other than `de-DE` and `en-US` is answered in German (`string
 language (`de-*` → German, `en-*` → English), else English. Dates, times and decimals are formatted
 for the full locale (`en-GB` says "2 December", `en-US` "December 2"). The interaction model for
 each published locale is a file under `skills/studyatrium/skill-package/interactionModels/custom/`;
-proposed launch set `de-DE`, `en-US`, `en-GB`, then `en-CA`, `en-AU`, `en-IN` (proposal Q11). One
+launch set `de-DE`, `en-US`, `en-GB`, then `en-CA`, `en-AU`, `en-IN` (decision Q11). One
 default endpoint in `eu-west-1` serves every locale (Amazon: the endpoint follows the device region
 and falls back to the default endpoint,
 [multiple languages](https://developer.amazon.com/en-US/docs/alexa/custom-skills/develop-skills-in-multiple-languages.html)).
@@ -483,20 +484,20 @@ The model of push-relay ADR 0002, section 3, applies unchanged:
 
 With a 90-day cadence the token ring holds at most six kids, far below the adapter's limit of 50
 per type. The tool is push-relay's `cmd/rotate` design: a pure planner, dry run by default, no value
-in any log. Proposal Q9: copy the planner and adapters into this repository in phase 3 and decide
+in any log. Decision Q9: copy the planner and adapters into this repository in phase 3 and decide
 later whether a shared module is worth it.
 
 ## 12. Infrastructure
 
-| Item | Proposal |
+| Item | Decision |
 | --- | --- |
-| Functions | Two per instance: `voice-bridge-<app>-skill` (Alexa trigger only, no URL) and `voice-bridge-<app>-link` (function URL). Same zip, `provided.al2023`, arm64, the binary `bootstrap` built from `cmd/<app>`, the mode chosen by an environment variable. Runtime adapter: the Lambda Web Adapter layer as in push-relay, with the Alexa event on its pass-through path (proposal Q10). Memory 128 MB; timeout 7 s (skill) and 5 s (link). |
+| Functions | Two per instance: `voice-bridge-<app>-skill` (Alexa trigger only, no URL) and `voice-bridge-<app>-link` (function URL). Same zip, `provided.al2023`, arm64, the binary `bootstrap` built from `cmd/<app>`, the mode chosen by an environment variable. Runtime adapter: the Lambda Web Adapter layer as in push-relay, with the Alexa event on its pass-through path (decision Q10). Memory 128 MB; timeout 7 s (skill) and 5 s (link). |
 | Entry | Skill: the Alexa trigger with `event_source_token`. Link: function URL with `AWS_IAM`, invoked only by the Worker's IAM user (`lambda:InvokedViaFunctionUrl`). |
-| Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (proposal Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. Port 443 and a publicly trusted certificate, as Amazon requires. |
+| Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (decision Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. Port 443 and a publicly trusted certificate, as Amazon requires. |
 | Roles | One execution role per function under a `voice-bridge-*` permission boundary; SSM read on its own key paths only; `logs:*` denied. |
 | Keys | SSM `SecureString` under the AWS-managed key, `/voice-bridge/<app>/...`; values never in OpenTofu. |
 | Concurrency | Reserved concurrency of a few executions per function if the account quota allows; otherwise none and the throttle metric on the dashboard. |
-| Alarms | The account's free quota is 10 alarms and push-relay uses 8. Proposal: two alarms, `Errors` on each function, to the topic `voice-bridge-<app>-alarms`. Throttles and invocations go on the dashboard (free quota: 3 dashboards per account). |
+| Alarms | The account's free quota is 10 alarms and push-relay uses 8. Decision Q14: two alarms, `Errors` on each function, to the topic `voice-bridge-<app>-alarms`. Throttles and invocations go on the dashboard (free quota: 3 dashboards per account). |
 | Budget | The account budget (1 USD) of push-relay's baseline covers both repositories; no second budget. |
 | Deploy | GitHub Actions through OIDC; the trust pins this repository's id, the owner id and a protected environment with a required reviewer. |
 | State | Its own S3 state bucket (encrypted, versioned, public access blocked, native locking), readable only by this repository's deploy role. |
@@ -508,7 +509,7 @@ managed policy attachments in the instance and edge modules; no app name in a mo
 this repository: a function URL with `authorization_type = "NONE"`, an `aws_lambda_permission` for
 `alexa-appkit.amazon.com` without `event_source_token`, and any second region.
 
-**Account baseline: proposal Q7, an app-scoped bootstrap in this repository.** `infra/bootstrap`
+**Account baseline (decision Q7): an app-scoped bootstrap in this repository.** `infra/bootstrap`
 here creates only what belongs to voice-bridge: its deploy role (trusted for this repository only),
 the `voice-bridge-*` execution and edge boundaries, its rotation role and its state bucket. It
 reads the account's GitHub OIDC provider as a data source (an account has one per URL; push-relay's
@@ -525,7 +526,7 @@ baseline in push-relay, is in section 17.
 | --- | --- | --- |
 | User's server down or slow | Skill answers "not reachable"; refresh still issues tokens | Section 6, step 8; section 9.3. |
 | User revoked the key | `401` | `LinkAccount` card; `invalid_grant` on the next refresh. |
-| Server switched `Alexa__Enabled` off | Linking refused at step 3; existing keys refused by the server (proposal Q12) | Clear message; link card on the next request. |
+| Server switched `Alexa__Enabled` off | Linking refused at step 3; existing keys refused by the server (decision Q12) | Clear message; link card on the next request. |
 | Key source unreadable on cold start | Link and skill function cannot open tokens | `5xx` on the token endpoint (never `invalid_grant`); skill says "try again later"; alarm on `Errors`. |
 | A kid deleted too early | Tokens of that kid stop opening | Planner invariants and retire windows of section 11; a `LinkAccount` card is the user-visible worst case. |
 | Worker credential broken | Linking and refresh fail with `5xx`; skill requests keep working until access tokens expire | Rotation state machine with proofs; alarm. |
@@ -537,11 +538,11 @@ baseline in push-relay, is in section 17.
 
 ## 14. The default-on server switch (later phase, `lukislp/studylife`)
 
-Proposed shape, modelled on `PushRelayOptions` (`IntegrationOptions.cs`, `Enabled = true`, built-in
+The shape, modelled on `PushRelayOptions` (`IntegrationOptions.cs`, `Enabled = true`, built-in
 address, operator switch):
 
 - `AlexaOptions.Enabled` (`Alexa__Enabled`, default `true`).
-- A built-in, pre-approved OAuth client `studyatrium-alexa` (proposal Q6) with the redirect URI
+- A built-in, pre-approved OAuth client `studyatrium-alexa` (decision Q6) with the redirect URI
   `https://voice.studyatrium.app/oauth/callback` and the scope set of today's skill: read the course
   catalog, live timer state, session history, course goals, study programs and the metrics summary,
   search notes, create notes. It is not configuration; it ships with the server, as the relay
@@ -553,7 +554,7 @@ address, operator switch):
 - `GET /api/system/capabilities` gains an `alexa` flag, so that the clients can show or hide the
   Alexa entry.
 - With the switch off, `GET /api/auth/oauth-clients/studyatrium-alexa` answers `404`, the connect
-  flow refuses the client, and existing keys of the client are refused with `401` (proposal Q12).
+  flow refuses the client, and existing keys of the client are refused with `401` (decision Q12).
 - The old `AddonPurgeTarget.Alexa` with its options, outbox action handling, Kubernetes settings and
   network policy egress are removed in phase 5: the new bridge holds nothing to purge.
 
@@ -565,7 +566,7 @@ From the pages cited above and the
 - Privacy policy URL (required with account linking) and terms of use URL: pages on the StudyAtrium
   legal site, phase 4.
 - Testing instructions with working credentials for **each locale**, and how linking works for a
-  self-hosted server (proposal Q8 for the tester account).
+  self-hosted server (decision Q8 for the tester account).
 - Login page: HTTPS on port 443, mobile friendly, no pop-ups, no JavaScript alerts, its own error
   messages; every domain it loads content from is in the Domain List (the address page loads only
   from the link host).
@@ -623,7 +624,7 @@ Each phase ends with a gate; the next phase starts only after the owner's OK. Ea
 2. `contract/link.v1/README.md`: what a server must offer (client, connect, exchange, whoami, version
    with `timeZone`), Apache-2.0. The `contract/` directory and its licence exist from this PR.
 
-*Gate:* ADR accepted, open questions of section 20 answered.
+*Gate:* ADR accepted and the questions of section 20 answered (both done on 2026-12-02).
 
 ### Phase 1: core, ports, skill (no AWS)
 
@@ -667,7 +668,7 @@ first rotation exercise passed.
 14. `lukislp/legal`: the Alexa bridge section; skill privacy policy and terms pages.
 15. The owner creates the skill in the developer console from `skill-package/`, enables it for
     testing, and links it once (section 19).
-16. Certification submission with the tester access of proposal Q8.
+16. Certification submission with the tester access of decision Q8.
 
 *Gate:* first real linking passed, certification passed.
 
@@ -704,24 +705,27 @@ Owner steps on the iPhone:
 Also checked by these steps, without extra work: Alexa sends a PKCE challenge (step 1 of section 6
 refuses a request without one) and the token endpoint answers in time.
 
-## 20. Open questions (proposals; each needs an owner decision)
+## 20. Decisions (owner, 2026-12-02)
 
-| # | Question | Options | Recommendation |
+The proposal listed fourteen open questions. The owner accepted every recommended answer on
+2026-12-02:
+
+| # | Question | Decision | Reason |
 | --- | --- | --- | --- |
-| Q1 | Link host name | A `voice.studyatrium.app`; B `alexa.studyatrium.app` | **A**: vendor neutral, matches `push.studyatrium.app`, and the same host can serve another assistant later. |
-| Q2 | Ports for a user's server | A 443 only; B any port | **A**: a server reachable from the Alexa app's browser is almost always on 443 behind a reverse proxy, and it is the narrowest SSRF surface. The profile field `server.ports` can widen it later. |
-| Q3 | Refresh token lifetime | A 365 days, sliding; B never expires; C 180 days | **A**: meets Amazon's at-least-180-days rule and its one-year inactivity allowance; an unused link ends after a year by itself. |
-| Q4 | Refresh while the user's server is unreachable | A issue new tokens anyway; B answer `5xx` | **A**: an outage must not end a link; a revoked key is still caught (`401`) at the next request. |
-| Q5 | Source of the time zone | A server reports `timeZone`; B Alexa device time zone (settings API); C both | **A**: the server's naive timestamps are in the server's zone, so that is the correct one; the device zone can differ. |
-| Q6 | Server OAuth client id | A new `studyatrium-alexa`; B reuse `studylife-alexa` | **A**: a clean cut that cannot collide with old keys, and the new brand. |
-| Q7 | Account baseline | A app-scoped bootstrap in this repository; B extend push-relay's baseline | **A**: reasons in section 12. |
-| Q8 | Access for Amazon's certification testers | A a dedicated review instance with a password account per locale and seeded demo data; B the public demo; C the owner's production server | **A**: the owner's server holds only his personal data and passkeys; the review instance is reset after review and allows passwords. The credentials go only into the certification form. |
-| Q9 | Rotation tool | A copy push-relay's planner and adapters; B extract a shared Go module | **A** for now; revisit B once both copies are stable. |
-| Q10 | Lambda runtime adapter | A Lambda Web Adapter layer (as push-relay) with the Alexa event on the pass-through path; B a small own client of the Lambda Runtime API | **A**: the same deployment shape, modules and runbooks as push-relay; B stays possible behind the same port. |
-| Q11 | Launch locales | A `de-DE`, `en-US`, `en-GB`; B all English locales at once | **A**, the other English locales right after certification (each one needs tester credentials). |
-| Q12 | Existing keys when `Alexa__Enabled` is switched off | A refused (`401`); B keep working | **A**: "off" should mean off; users see a link prompt. |
-| Q13 | Subscribe to skill events | A no; B yes | **A**: there is nothing to clean up, and they need ASK CLI deployment. |
-| Q14 | Alarms | A two `Errors` alarms within the free quota; B more, paid | **A**. |
+| Q1 | Link host name | **`voice.studyatrium.app`** (not `alexa.studyatrium.app`) | Vendor neutral, matches `push.studyatrium.app`, and the same host can serve another assistant later. |
+| Q2 | Ports for a user's server | **443 only** (not any port) | A server reachable from the Alexa app's browser is almost always on 443 behind a reverse proxy, and it is the narrowest SSRF surface. The profile field `server.ports` can widen it later. |
+| Q3 | Refresh token lifetime | **365 days, sliding** (not never, not 180 days) | Meets Amazon's at-least-180-days rule and its one-year inactivity allowance; an unused link ends after a year by itself. |
+| Q4 | Refresh while the user's server is unreachable | **Issue new tokens anyway** (not `5xx`) | An outage must not end a link; a revoked key is still caught (`401`) at the next request. |
+| Q5 | Source of the time zone | **The server reports `timeZone`** (not the Alexa device time zone, not both) | The server's naive timestamps are in the server's zone, so that is the correct one; the device zone can differ. |
+| Q6 | Server OAuth client id | **New `studyatrium-alexa`** (not `studylife-alexa`) | A clean cut that cannot collide with old keys, and the new brand. |
+| Q7 | Account baseline | **App-scoped bootstrap in this repository** (not an extension of push-relay's baseline) | Reasons in section 12. |
+| Q8 | Access for Amazon's certification testers | **A dedicated review instance** with a password account per locale and seeded demo data (not the public demo, not the owner's production server) | The owner's server holds only his personal data and passkeys; the review instance is reset after review and allows passwords. The credentials go only into the certification form. |
+| Q9 | Rotation tool | **Copy push-relay's planner and adapters** for now (a shared Go module later, once both copies are stable) | One proven design, no cross-repository coupling yet. |
+| Q10 | Lambda runtime adapter | **Lambda Web Adapter layer** as push-relay, with the Alexa event on the pass-through path (not an own Runtime API client) | The same deployment shape, modules and runbooks as push-relay; an own client stays possible behind the same port. |
+| Q11 | Launch locales | **`de-DE`, `en-US`, `en-GB`**; the other English locales right after certification | Each locale needs tester credentials. |
+| Q12 | Existing keys when `Alexa__Enabled` is switched off | **Refused (`401`)** | "Off" means off; users see a link prompt. |
+| Q13 | Subscribe to skill events | **No** | There is nothing to clean up, and they need ASK CLI deployment. |
+| Q14 | Alarms | **Two `Errors` alarms within the free quota** | No paid alarms. |
 
 ## Consequences
 
