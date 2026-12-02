@@ -1,0 +1,28 @@
+// markdownlint-cli2 configuration (https://github.com/DavidAnson/markdownlint-cli2), used by the
+// job lint in .github/workflows/ci.yml.
+{
+  "config": {
+    "default": true,
+    // Prose is wrapped at about 100 columns; tables, code blocks and long links may run longer.
+    "MD013": {
+      "line_length": 120,
+      "code_blocks": false,
+      "tables": false
+    },
+    // Several sections use the same sub-heading names (for example "Tests").
+    "MD024": { "siblings_only": true },
+    // Numbered steps continue across sub-headings (the phase plan of an ADR counts PRs
+    // through all phases).
+    "MD029": false,
+    // The pull request template starts with a second-level heading, as GitHub renders it
+    // under the PR title.
+    "MD041": false,
+    // Tables keep their compact "| a | b |" style without column alignment.
+    "MD060": false
+  },
+  "ignores": [
+    "LICENSE",
+    "LICENSES/**",
+    "CODE_OF_CONDUCT.md"
+  ]
+}

@@ -1,0 +1,69 @@
+name: CI
+
+# Phase 0 holds documentation only: Markdown lint, actionlint and the REUSE licence check on every
+# pull request and on main. The Go jobs (gofmt, go vet, golangci-lint with the architecture rules,
+# govulncheck, go test) join this workflow with the first code. The check name in the branch
+# ruleset is the job name: lint.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# One run per PR / per branch tip: a newer push cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.27.4"
+  ACTIONLINT_VERSION: "v1.7.12"
+
+# Least-privilege default for GITHUB_TOKEN: jobs that need more declare it themselves.
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          # setup-go downloads Go from GitHub releases (or go.dev as a fallback); go run of
+          # actionlint resolves modules through the Go proxy and checks the checksum database;
+          # REUSE comes from PyPI.
+          allowed-endpoints: >
+            api.github.com:443
+            dl.google.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            go.dev:443
+            objects.githubusercontent.com:443
+            proxy.golang.org:443
+            pypi.org:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            sum.golang.org:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Markdown lint
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: "**/*.md"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: actionlint
+        run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - name: REUSE licence check
+        run: |
+          python3 -m pip install --require-hashes --no-deps -r tools/reuse-requirements.txt
+          reuse lint

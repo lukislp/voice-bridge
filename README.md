@@ -21,8 +21,15 @@ skill to their own server, and forwards each request to that server.
 
 ## Status
 
-Phase 0 (foundations). Nothing is deployed yet. The architecture decisions
-will be recorded under `docs/adr/`.
+Phase 0 (foundations). Nothing is deployed yet. The architecture and the
+account-linking contract are proposed in
+[ADR 0001](docs/adr/0001-voice-bridge-architecture-and-contract.md). The first
+instance is the Amazon Alexa skill of StudyAtrium.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [security policy](SECURITY.md) and
+the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 
