@@ -20,6 +20,13 @@ type Clock interface {
 	Now() time.Time
 }
 
+// Sleeper waits between the attempts of the read-back, so the application layer does not
+// sleep itself and tests do not wait. Sleep returns early with the context's error when the
+// context ends.
+type Sleeper interface {
+	Sleep(ctx context.Context, d time.Duration) error
+}
+
 // KeyMetadata lists the key ids of one key type in one region, from metadata only: it never
 // reads a key value.
 type KeyMetadata interface {
