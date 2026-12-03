@@ -1,0 +1,44 @@
+{
+  "app_id": "studyatrium",
+  "platform": "alexa",
+  "display_name": "StudyAtrium",
+  "skill_id": "amzn1.ask.skill.00000000-0000-0000-0000-000000000000",
+  "link_host": "voice.studyatrium.app",
+  "alexa": {
+    "client_id": "voice-bridge-studyatrium",
+    "redirect_uris": [
+      "https://layla.amazon.com/api/skill/link/VENDOR_ID",
+      "https://pitangui.amazon.com/api/skill/link/VENDOR_ID",
+      "https://alexa.amazon.co.jp/api/skill/link/VENDOR_ID"
+    ],
+    "client_auth": "basic"
+  },
+  "server": {
+    "client_id": "studyatrium-alexa",
+    "paths": {
+      "connect": "/connect/client/{client_id}",
+      "client_info": "/api/auth/oauth-clients/{client_id}",
+      "exchange": "/api/auth/assertion-exchange",
+      "whoami": "/api/auth/whoami",
+      "version": "/api/system/version"
+    },
+    "api_key_header": "X-Api-Key",
+    "ports": [443],
+    "hosts": {
+      "allow": [],
+      "deny": []
+    },
+    "max_origin_length": 200
+  },
+  "locales": {
+    "supported": ["de-DE", "en-US", "en-GB"],
+    "fallback": "en-US"
+  },
+  "default_time_zone": "Europe/Berlin",
+  "timeouts": {
+    "server_call_ms": 3000,
+    "request_budget_ms": 6000,
+    "refresh_budget_ms": 2500,
+    "token_deadline_ms": 4000
+  }
+}

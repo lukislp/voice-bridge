@@ -1,0 +1,316 @@
+package studyatrium
+
+import (
+	"bytes"
+	"encoding/json"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/lukislp/voice-bridge/skills/studyatrium/texts"
+)
+
+var modelLocales = []string{"de-DE", "en-US", "en-GB"}
+
+type slotDef struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+type intentDef struct {
+	Name    string    `json:"name"`
+	Slots   []slotDef `json:"slots"`
+	Samples []string  `json:"samples"`
+}
+
+type typeValue struct {
+	ID   string `json:"id"`
+	Name struct {
+		Value    string   `json:"value"`
+		Synonyms []string `json:"synonyms"`
+	} `json:"name"`
+}
+
+type model struct {
+	InteractionModel struct {
+		LanguageModel struct {
+			InvocationName string      `json:"invocationName"`
+			Intents        []intentDef `json:"intents"`
+			Types          []struct {
+				Name   string      `json:"name"`
+				Values []typeValue `json:"values"`
+			} `json:"types"`
+		} `json:"languageModel"`
+	} `json:"interactionModel"`
+}
+
+func readJSON(t *testing.T, path string, into any) {
+	t.Helper()
+	raw, err := os.ReadFile(path) //nolint:gosec // a path below the skill package
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Errorf("%s starts with a byte order mark", path)
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+}
+
+func loadModel(t *testing.T, locale string) model {
+	t.Helper()
+	var m model
+	readJSON(t, filepath.Join("skill-package", "interactionModels", "custom", locale+".json"), &m)
+	return m
+}
+
+// slotsOfIntents are the slots the Go handlers read, by intent.
+var slotsOfIntents = map[string][]string{
+	"StudyTimeIntent":       {"TimePeriod"},
+	"ProgramProgressIntent": {"ProgramName"},
+	"SearchNotesIntent":     {"SearchQuery"},
+	"CreateNoteIntent":      {"NoteContent"},
+}
+
+var requiredBuiltIns = []string{
+	"AMAZON.CancelIntent", "AMAZON.HelpIntent", "AMAZON.StopIntent", "AMAZON.FallbackIntent", "AMAZON.NavigateHomeIntent",
+}
+
+func TestInteractionModelsMatchTheHandlers(t *testing.T) {
+	var handled []string
+	for name := range handlers {
+		handled = append(handled, name)
+	}
+	sort.Strings(handled)
+
+	var reference map[string][]slotDef
+	for _, locale := range modelLocales {
+		t.Run(locale, func(t *testing.T) {
+			lm := loadModel(t, locale).InteractionModel.LanguageModel
+			if lm.InvocationName != "study atrium" {
+				t.Errorf("invocation name = %q", lm.InvocationName)
+			}
+
+			var names []string
+			slots := map[string][]slotDef{}
+			for _, in := range lm.Intents {
+				names = append(names, in.Name)
+				slots[in.Name] = in.Slots
+			}
+			sort.Strings(names)
+			if !slices.Equal(names, handled) {
+				t.Errorf("model intents %v\nhandled intents %v", names, handled)
+			}
+			for _, b := range requiredBuiltIns {
+				if !slices.Contains(names, b) {
+					t.Errorf("required built-in %s is missing", b)
+				}
+			}
+
+			// Slots: exactly those the handlers read, the same in every locale.
+			for _, in := range lm.Intents {
+				var got []string
+				for _, s := range in.Slots {
+					got = append(got, s.Name)
+				}
+				if !slices.Equal(got, slotsOfIntents[in.Name]) {
+					t.Errorf("%s slots = %v, handlers read %v", in.Name, got, slotsOfIntents[in.Name])
+				}
+			}
+			if reference == nil {
+				reference = slots
+			} else {
+				for name, want := range reference {
+					if !slices.Equal(slots[name], want) {
+						t.Errorf("%s slots %v differ from the first locale's %v", name, slots[name], want)
+					}
+				}
+			}
+
+			checkSamples(t, lm.Intents)
+			checkTypes(t, locale, lm.Intents, lm.Types)
+		})
+	}
+}
+
+var (
+	slotRef     = regexp.MustCompile(`\{([A-Za-z]+)\}`)
+	sampleChars = regexp.MustCompile(`^[\p{L} '.]+$`)
+)
+
+func checkSamples(t *testing.T, intents []intentDef) {
+	t.Helper()
+	seen := map[string]string{}
+	for _, in := range intents {
+		builtIn := strings.HasPrefix(in.Name, "AMAZON.")
+		if !builtIn && len(in.Samples) < 5 {
+			t.Errorf("%s has %d sample utterances, want at least 5", in.Name, len(in.Samples))
+		}
+		used := map[string]bool{}
+		for _, s := range in.Samples {
+			key := strings.ToLower(s)
+			if other, dup := seen[key]; dup {
+				t.Errorf("sample %q of %s repeats %s", s, in.Name, other)
+			}
+			seen[key] = in.Name
+			for _, m := range slotRef.FindAllStringSubmatch(s, -1) {
+				used[m[1]] = true
+				if !slices.ContainsFunc(in.Slots, func(d slotDef) bool { return d.Name == m[1] }) {
+					t.Errorf("sample %q uses the undeclared slot %s", s, m[1])
+				}
+			}
+			if !sampleChars.MatchString(slotRef.ReplaceAllString(s, "")) {
+				t.Errorf("sample %q has characters Alexa does not accept", s)
+			}
+			if strings.TrimSpace(slotRef.ReplaceAllString(s, "")) == "" {
+				t.Errorf("sample %q has no carrier phrase", s)
+			}
+		}
+		for _, d := range in.Slots {
+			if !used[d.Name] {
+				t.Errorf("slot %s of %s is used in no sample", d.Name, in.Name)
+			}
+		}
+	}
+}
+
+func checkTypes(t *testing.T, locale string, intents []intentDef, types []struct {
+	Name   string      `json:"name"`
+	Values []typeValue `json:"values"`
+}) {
+	t.Helper()
+	custom := map[string][]typeValue{}
+	for _, ty := range types {
+		custom[ty.Name] = ty.Values
+	}
+	for _, in := range intents {
+		for _, s := range in.Slots {
+			if _, isCustom := custom[s.Type]; !strings.HasPrefix(s.Type, "AMAZON.") && !isCustom {
+				t.Errorf("slot %s of %s has the unknown type %s", s.Name, in.Name, s.Type)
+			}
+		}
+	}
+
+	// The TimePeriod ids are the ones the Go code maps, and each phrase of the model resolves
+	// to its id by keyword too (the fallback when the assistant resolves nothing).
+	values := custom["TimePeriod"]
+	var ids []string
+	for _, v := range values {
+		ids = append(ids, v.ID)
+	}
+	if !slices.Equal(ids, texts.PeriodIDs) {
+		t.Fatalf("TimePeriod ids = %v, want %v", ids, texts.PeriodIDs)
+	}
+	tx := texts.For(locale)
+	for _, v := range values {
+		if _, ok := periods[v.ID]; !ok {
+			t.Errorf("no window for the id %s", v.ID)
+		}
+		if tx.PeriodLabel(v.ID) != v.Name.Value {
+			t.Errorf("%s: model value %q differs from the spoken label %q", v.ID, v.Name.Value, tx.PeriodLabel(v.ID))
+		}
+		for _, phrase := range append([]string{v.Name.Value}, v.Name.Synonyms...) {
+			got := tx.PeriodID(phrase)
+			if got == "" {
+				got = texts.PeriodToday
+			}
+			if got != v.ID {
+				t.Errorf("phrase %q resolves to %s by keyword, the model says %s", phrase, got, v.ID)
+			}
+		}
+	}
+}
+
+func TestSkillManifest(t *testing.T) {
+	var m struct {
+		Manifest struct {
+			PublishingInformation struct {
+				Locales map[string]struct {
+					Name           string   `json:"name"`
+					Summary        string   `json:"summary"`
+					Description    string   `json:"description"`
+					ExamplePhrases []string `json:"examplePhrases"`
+				} `json:"locales"`
+			} `json:"publishingInformation"`
+			APIs struct {
+				Custom struct {
+					Endpoint struct {
+						URI string `json:"uri"`
+					} `json:"endpoint"`
+				} `json:"custom"`
+			} `json:"apis"`
+		} `json:"manifest"`
+	}
+	readJSON(t, filepath.Join("skill-package", "skill.json"), &m)
+
+	locales := m.Manifest.PublishingInformation.Locales
+	for _, l := range modelLocales {
+		info, ok := locales[l]
+		if !ok {
+			t.Errorf("no publishing information for %s", l)
+			continue
+		}
+		if info.Name != "StudyAtrium" || info.Summary == "" || info.Description == "" || len(info.ExamplePhrases) == 0 {
+			t.Errorf("%s: incomplete publishing information %+v", l, info)
+		}
+	}
+	if len(locales) != len(modelLocales) {
+		t.Errorf("manifest locales %d, models %d", len(locales), len(modelLocales))
+	}
+	if got := m.Manifest.APIs.Custom.Endpoint.URI; got != "arn:aws:lambda:eu-west-1:ACCOUNT_ID:function:voice-bridge-studyatrium-skill" {
+		t.Errorf("endpoint = %q", got)
+	}
+
+	raw, err := os.ReadFile(filepath.Join("skill-package", "skill.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"secret", "password", "token", "StudyLife"} {
+		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(forbidden)) {
+			t.Errorf("skill.json mentions %q", forbidden)
+		}
+	}
+}
+
+// TestSkillImportsOnlyWhatItMayImport mirrors rule 4 of ADR 0001: a skill imports the standard
+// library, internal/ports and its own subpackages, nothing else.
+func TestSkillImportsOnlyWhatItMayImport(t *testing.T) {
+	const (
+		module = "github.com/lukislp/voice-bridge/"
+		ports  = module + "internal/ports"
+		own    = module + "skills/studyatrium"
+	)
+	for _, dir := range []string{".", "texts"} {
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, imp := range f.Imports {
+				path, _ := strconv.Unquote(imp.Path.Value)
+				std := !strings.Contains(strings.Split(path, "/")[0], ".")
+				switch {
+				case std && path != "net/http" && !strings.HasPrefix(path, "net/http/"):
+				case path == ports, path == own, strings.HasPrefix(path, own+"/"):
+				default:
+					t.Errorf("%s imports %s", file, path)
+				}
+			}
+		}
+	}
+}

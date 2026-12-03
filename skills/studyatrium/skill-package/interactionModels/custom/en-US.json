@@ -1,0 +1,175 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "study atrium",
+      "intents": [
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        {
+          "name": "TestIntent",
+          "slots": [],
+          "samples": ["say hello", "hello", "test", "test the connection", "are you working"]
+        },
+        {
+          "name": "CoursesIntent",
+          "slots": [],
+          "samples": [
+            "how many courses do I have",
+            "how many courses are there",
+            "what courses do I have",
+            "list my courses",
+            "count my courses",
+            "number of courses"
+          ]
+        },
+        {
+          "name": "TimerStatusIntent",
+          "slots": [],
+          "samples": [
+            "is my focus timer running",
+            "is the timer running",
+            "focus timer status",
+            "is my timer on",
+            "what is my timer doing"
+          ]
+        },
+        {
+          "name": "StudyTimeIntent",
+          "slots": [{ "name": "TimePeriod", "type": "TimePeriod" }],
+          "samples": [
+            "how long have I studied {TimePeriod}",
+            "how much did I study {TimePeriod}",
+            "how many hours have I studied {TimePeriod}",
+            "how long did I learn {TimePeriod}",
+            "what is my study time {TimePeriod}",
+            "study time {TimePeriod}"
+          ]
+        },
+        {
+          "name": "RecentSessionsIntent",
+          "slots": [],
+          "samples": [
+            "show my recent study sessions",
+            "my latest study sessions",
+            "what did I study recently",
+            "list my recent sessions",
+            "recent sessions"
+          ]
+        },
+        {
+          "name": "NextSessionIntent",
+          "slots": [],
+          "samples": [
+            "when is my next study session",
+            "next study session",
+            "when do I study next",
+            "what is my next session",
+            "when is my next session"
+          ]
+        },
+        {
+          "name": "CourseGoalsIntent",
+          "slots": [],
+          "samples": [
+            "what are my study goals",
+            "list my course goals",
+            "show my goals",
+            "how many goals are open",
+            "my course goals"
+          ]
+        },
+        {
+          "name": "StudyProgramsIntent",
+          "slots": [],
+          "samples": [
+            "show my study programs",
+            "list my study programs",
+            "what study programs do I have",
+            "which programs do I study",
+            "what programs am I studying"
+          ]
+        },
+        {
+          "name": "ProgramProgressIntent",
+          "slots": [{ "name": "ProgramName", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "what is my progress in the study program {ProgramName}",
+            "how far am I in {ProgramName}",
+            "my progress in {ProgramName}",
+            "how many credits do I have in {ProgramName}",
+            "progress in the program {ProgramName}",
+            "show my progress for {ProgramName}",
+            "what is my progress"
+          ]
+        },
+        {
+          "name": "SearchNotesIntent",
+          "slots": [{ "name": "SearchQuery", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "search notes for {SearchQuery}",
+            "search my notes about {SearchQuery}",
+            "find notes about {SearchQuery}",
+            "look for notes on {SearchQuery}",
+            "do I have notes about {SearchQuery}",
+            "search my notes"
+          ]
+        },
+        {
+          "name": "NotesOverviewIntent",
+          "slots": [],
+          "samples": [
+            "how many notes do I have",
+            "how many notes do I have in total",
+            "count my notes",
+            "number of notes",
+            "list my notes"
+          ]
+        },
+        {
+          "name": "CreateNoteIntent",
+          "slots": [{ "name": "NoteContent", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "create a note {NoteContent}",
+            "take a note {NoteContent}",
+            "note down {NoteContent}",
+            "write down {NoteContent}",
+            "save a note {NoteContent}",
+            "make a note {NoteContent}",
+            "create a note",
+            "take a note"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "TimePeriod",
+          "values": [
+            {
+              "id": "today",
+              "name": { "value": "today", "synonyms": ["right now", "so far today"] }
+            },
+            {
+              "id": "this_week",
+              "name": { "value": "this week", "synonyms": ["the current week", "in the current week"] }
+            },
+            {
+              "id": "last_week",
+              "name": { "value": "last week", "synonyms": ["the previous week", "in the previous week"] }
+            },
+            {
+              "id": "this_month",
+              "name": { "value": "this month", "synonyms": ["the current month", "in the current month"] }
+            },
+            {
+              "id": "last_month",
+              "name": { "value": "last month", "synonyms": ["the previous month", "in the previous month"] }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

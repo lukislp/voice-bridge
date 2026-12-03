@@ -1,0 +1,61 @@
+{
+  "manifest": {
+    "manifestVersion": "1.0",
+    "publishingInformation": {
+      "isAvailableWorldwide": false,
+      "distributionMode": "PUBLIC",
+      "distributionCountries": ["DE", "AT", "CH", "GB", "US"],
+      "category": "EDUCATION_AND_REFERENCE",
+      "testingInstructions": "Placeholder: filled in before certification (phase 4).",
+      "locales": {
+        "de-DE": {
+          "name": "StudyAtrium",
+          "summary": "Sprachsteuerung für deinen eigenen StudyAtrium-Server.",
+          "description": "Frag nach deinen Kursen, deinem Fokus-Timer, deiner Lernzeit, deiner nächsten Lernsession, deinen Lernzielen und Studiengängen oder lege eine Notiz an. Der Skill spricht mit deinem eigenen StudyAtrium-Server.",
+          "examplePhrases": [
+            "Alexa, öffne study atrium",
+            "Alexa, frag study atrium wie lange ich diese Woche gelernt habe",
+            "Alexa, sag study atrium erstelle eine Notiz Mathe wiederholen"
+          ],
+          "keywords": ["studium", "lernen", "timer", "notizen"]
+        },
+        "en-US": {
+          "name": "StudyAtrium",
+          "summary": "Voice control for your own StudyAtrium server.",
+          "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programs, or create a note. The skill talks to your own StudyAtrium server.",
+          "examplePhrases": [
+            "Alexa, open study atrium",
+            "Alexa, ask study atrium how long I studied this week",
+            "Alexa, tell study atrium to create a note review math"
+          ],
+          "keywords": ["study", "learning", "timer", "notes"]
+        },
+        "en-GB": {
+          "name": "StudyAtrium",
+          "summary": "Voice control for your own StudyAtrium server.",
+          "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programmes, or create a note. The skill talks to your own StudyAtrium server.",
+          "examplePhrases": [
+            "Alexa, open study atrium",
+            "Alexa, ask study atrium how long I studied this week",
+            "Alexa, tell study atrium to create a note revise maths"
+          ],
+          "keywords": ["study", "revision", "timer", "notes"]
+        }
+      }
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "arn:aws:lambda:eu-west-1:ACCOUNT_ID:function:voice-bridge-studyatrium-skill"
+        }
+      }
+    },
+    "privacyAndCompliance": {
+      "allowsPurchases": false,
+      "usesPersonalInfo": true,
+      "isChildDirected": false,
+      "isExportCompliant": true,
+      "containsAds": false
+    }
+  }
+}
