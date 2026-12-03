@@ -453,9 +453,9 @@ guards:
   to anything but `AWS_IAM` (a request that does not name an auth type is not refused). A resource policy on a function
   may name only the Alexa Skills Kit service or an edge user of this prefix.
 - It cannot assume a role of the prefix (`sts:AssumeRole` is denied on `role/voice-bridge-*`), and the execution
-  boundary denies reading key parameters and decrypting through SSM whenever the credentials do not come from a running
-  Lambda function (`lambda:SourceFunctionArn` absent). Lambda sets that key on calls that the function code makes from
-  its execution environment, per the
+  boundary denies reading key parameters (which includes the decrypt through SSM) whenever the credentials do not
+  come from a running Lambda function (`lambda:SourceFunctionArn` absent). Lambda sets that key on calls that the
+  function code makes from its execution environment, per the
   [Lambda documentation](https://docs.aws.amazon.com/lambda/latest/dg/permissions-source-function-arn.html). A role that
   the deploy role leaves behind, with any trust policy, therefore cannot read keys when someone assumes it directly.
   Only the execution roles carry this boundary: the deploy role and the rotation roles do not, and the rotation role

@@ -336,13 +336,8 @@ run "execution_boundary_denies_key_reads_outside_a_running_function" {
     error_message = "Reading SSM parameters must be denied whenever lambda:SourceFunctionArn is absent: the credentials are then not those of a running function."
   }
   assert {
-    condition = anytrue([
-      for s in jsondecode(aws_iam_policy.exec_boundary.policy).Statement :
-      s.Sid == "DenyDecryptViaSsmOutsideAFunction" && s.Effect == "Deny" && s.Resource == "*" && s.Action == ["kms:Decrypt"]
-      && s.Condition.Null["lambda:SourceFunctionArn"] == "true"
-      && s.Condition.StringLike["kms:ViaService"] == "ssm.*.amazonaws.com"
-    ])
-    error_message = "Decrypting through SSM must be denied whenever lambda:SourceFunctionArn is absent. The deny is limited to SSM so that the calls Lambda itself makes for environment variables stay possible."
+    condition     = !anytrue([for s in jsondecode(aws_iam_policy.exec_boundary.policy).Statement : s.Effect == "Deny" && contains(flatten([s.Action]), "kms:Decrypt")])
+    error_message = "The execution boundary has no kms:Decrypt deny: the decrypt happens inside the denied GetParameter calls, and a separate deny could break the functions' own reads if the call SSM makes to KMS does not carry the source function ARN."
   }
 }
 

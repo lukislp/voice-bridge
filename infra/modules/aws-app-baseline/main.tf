@@ -109,25 +109,16 @@ resource "aws_iam_policy" "exec_boundary" {
         # Lambda puts lambda:SourceFunctionArn into the credentials of every call that the function code
         # makes from inside its execution environment. Credentials used anywhere else (a role that someone
         # assumes out of band) do not carry it. So a role with this boundary can read keys only as a running
-        # function, never as a person or a leaked role session that was assumed directly.
+        # function, never as a person or a leaked role session that was assumed directly. The decrypt through
+        # SSM happens inside these GetParameter* calls, so no separate kms:Decrypt deny is added: it would
+        # protect nothing more, and it is not documented that the call SSM makes to KMS carries the source
+        # function ARN, so it could break the functions' own reads.
         Sid      = "DenyReadingKeysOutsideAFunction"
         Effect   = "Deny"
         Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"]
         Resource = "*"
         Condition = {
           Null = { "lambda:SourceFunctionArn" = "true" }
-        }
-      },
-      {
-        # Limited to decrypts through SSM: the calls Lambda itself makes for environment variables carry no
-        # source function ARN and must stay possible.
-        Sid      = "DenyDecryptViaSsmOutsideAFunction"
-        Effect   = "Deny"
-        Action   = ["kms:Decrypt"]
-        Resource = "*"
-        Condition = {
-          Null       = { "lambda:SourceFunctionArn" = "true" }
-          StringLike = { "kms:ViaService" = "ssm.*.amazonaws.com" }
         }
       },
     ]
