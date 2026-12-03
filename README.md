@@ -62,7 +62,10 @@ The binary reads its configuration from the environment:
 | `AWS_LWA_PASS_THROUGH_PATH` | Path of the Alexa event, default `/events`. |
 
 Link and token keys are 32 random bytes in standard base64
-(`openssl rand -base64 32`); the client secret is text of 16 to 512 characters.
+(`openssl rand -base64 32`). The client secret is 16 to 512 characters of
+`[A-Za-z0-9._~-]` only, for example `openssl rand -hex 32`: Alexa sends it in HTTP Basic,
+which the token endpoint form-decodes (RFC 6749, section 2.3.1), so `+`, `%` and other
+reserved characters would not survive.
 The bridge writes no log.
 
 ## Contributing
