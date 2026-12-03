@@ -23,6 +23,8 @@ export interface Route {
   cookieIn: boolean;
   /** Whether a `Set-Cookie` of the binding cookie may be passed back (authorize form and callback). */
   cookieOut: boolean;
+  /** Whether the route renders a page, so the normalised `Accept-Language` tag is passed on (not token, health, static). */
+  pageLanguage: boolean;
   limiter: LimiterName | null;
   /** Lower deadline for this route in ms, or null for the configured default. */
   timeoutCapMs: number | null;
@@ -41,6 +43,7 @@ const BASE = {
   clientAuthorization: false,
   cookieIn: false,
   cookieOut: false,
+  pageLanguage: false,
   limiter: null,
   timeoutCapMs: null,
 } as const;
@@ -51,6 +54,7 @@ const AUTHORIZE_PAGE: Route = {
   method: "GET",
   maxBodyBytes: 0,
   forwardQuery: true,
+  pageLanguage: true,
   limiter: "authorize",
 };
 const AUTHORIZE_SUBMIT: Route = {
@@ -60,6 +64,7 @@ const AUTHORIZE_SUBMIT: Route = {
   maxBodyBytes: BODY_CAPS.authorize,
   form: true,
   cookieOut: true,
+  pageLanguage: true,
   limiter: "authorize",
 };
 const CALLBACK: Route = {
@@ -70,6 +75,7 @@ const CALLBACK: Route = {
   forwardQuery: true,
   cookieIn: true,
   cookieOut: true,
+  pageLanguage: true,
   limiter: "callback",
 };
 const TOKEN: Route = {

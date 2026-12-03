@@ -464,7 +464,8 @@ link work are held by Amazon, encrypted so that Amazon cannot read the key or th
 ### 10.2 Draft claims register (`docs/privacy-claims.md`, phase 2)
 
 As push-relay ADR 0001, section 11: each sentence of the privacy text gets a row with the code and
-the automated test that make it true; a claim without evidence is removed. Outline:
+the automated test that make it true; a claim without evidence is removed. The register is
+[docs/privacy-claims.md](../privacy-claims.md). Outline:
 
 | # | Claim | Evidence (planned) |
 | --- | --- | --- |
