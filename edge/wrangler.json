@@ -12,13 +12,14 @@
       "app_id": "example-app",
       "region": "eu-west-1",
       "link_origin": "https://exampleexampleexample.lambda-url.eu-west-1.on.aws",
-      "limit_periods": { "authorize": 60, "token": 60, "health": 60 },
       "upstream_timeout_ms": 10000
     }
   },
   "ratelimits": [
     { "name": "RL_AUTHORIZE", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
     { "name": "RL_TOKEN", "namespace_id": "2002", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_HEALTH", "namespace_id": "2003", "simple": { "limit": 30, "period": 60 } }
+    { "name": "RL_HEALTH", "namespace_id": "2003", "simple": { "limit": 30, "period": 60 } },
+    { "name": "RL_CALLBACK", "namespace_id": "2004", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_STATIC", "namespace_id": "2005", "simple": { "limit": 60, "period": 60 } }
   ]
 }

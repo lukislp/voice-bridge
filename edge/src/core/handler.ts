@@ -1,6 +1,6 @@
 import { declaredLengthExceeds, readCapped } from "./body.js";
 import { buildUpstreamHeaders, passedSetCookies, pickResponseHeaders } from "./headers.js";
-import { ipLimitKey } from "./limits.js";
+import { ipLimitKey, LIMIT_POLICY } from "./limits.js";
 import type { Deps, RateLimiter, UpstreamResult } from "./ports.js";
 import { rateLimited, refuse, toResponse } from "./results.js";
 import type { Refusal } from "./results.js";
@@ -113,7 +113,7 @@ export function createHandler(config: AppConfig, deps: Deps): (request: Request)
     if (verdict === "unavailable") {
       return refuse("unavailable", route.id);
     }
-    return verdict ? null : rateLimited(route.id, config.limitPeriods[name]);
+    return verdict ? null : rateLimited(route.id, LIMIT_POLICY[name].periodSeconds);
   }
 
   return async (request: Request): Promise<Response> => {
