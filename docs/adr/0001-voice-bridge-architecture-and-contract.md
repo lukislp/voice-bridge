@@ -443,7 +443,8 @@ does not report it yet gets the profile's `default_time_zone`. Go's `time.LoadLo
 embedded `time/tzdata` package, so the function needs no zone files.
 
 Timeouts: 4.5 s per server call and a request budget of 6 s (Alexa waits about 8 s for a skill
-response; 3 s per call proved too short for the first call after idle, amendment of 2026-12-03). A `401` answers with a `LinkAccount` card, a `403` (missing scope) with a spoken hint to
+response; 3 s per call proved too short for the first call after idle, amendment of 2026-12-03).
+A `401` answers with a `LinkAccount` card, a `403` (missing scope) with a spoken hint to
 check the skill's permissions on the server, a timeout or `5xx` with "your server is not reachable
 right now".
 
