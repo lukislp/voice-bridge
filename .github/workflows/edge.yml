@@ -7,11 +7,13 @@ on:
   pull_request:
     paths:
       - "edge/**"
+      - "docs/ops/cloudflare-setup.md"
       - ".github/workflows/edge.yml"
   push:
     branches: [main]
     paths:
       - "edge/**"
+      - "docs/ops/cloudflare-setup.md"
       - ".github/workflows/edge.yml"
   workflow_dispatch:
 

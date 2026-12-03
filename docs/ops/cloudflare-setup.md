@@ -10,7 +10,7 @@ What the Worker is and is not: the public entry of the link host. It answers onl
 `/oauth/callback`, `/oauth/token`, `/static/*` and `/healthz`, limits abuse per client address, signs each call to
 the link function URL and returns the answer. It is never trusted for authorisation. Its code stores nothing (no
 KV, Durable Object, D1, R2, Analytics Engine, Queue) and writes no log, and its configuration switches Workers
-Logs, Logpush and tail consumers off. Cloudflare itself keeps what the code cannot prevent (section 6).
+Logs, Logpush and tail consumers off. Cloudflare itself keeps what the code cannot prevent (section 7).
 
 ## 0. What you need
 
@@ -39,9 +39,8 @@ Change these fields and nothing else:
 | `name` | `voice-bridge-edge-<app>`, unique in the account. |
 | `vars.APP_CONFIG.app_id` | The app id (`a-z`, `0-9`, `-`). |
 | `vars.APP_CONFIG.link_origin` | `https://<id>.lambda-url.eu-west-1.on.aws`, the function URL without the trailing slash. |
-| `vars.APP_CONFIG.limit_periods` | One window per limiter, 10 or 60 seconds; must equal the `period` of the matching `ratelimits` entry. |
-| `ratelimits[*].namespace_id` | Three positive integers, unique per limiter in the account. The template uses 2001 to 2003; push-relay in the same account uses 1001 to 1004. Use another set for each app. |
-| `ratelimits[*].simple` | `limit` per `period` per Cloudflare location. The template values are a proposal (see the pull request). |
+| `ratelimits[*].namespace_id` | Five positive integers, unique per limiter in the account. The template uses 2001 to 2005; push-relay in the same account uses 1001 to 1004. Use another set for each app. |
+| `ratelimits[*].simple` | Leave `limit` and `period` as the template has them. They are the approved limits (section 5) and `edge/src/core/limits.ts` (`LIMIT_POLICY`) holds the same numbers; a test fails if the file and the code differ, and the `Retry-After` of a 429 is the window from there. |
 | `routes` | Add `"routes": [{ "pattern": "voice.studyatrium.app/*", "zone_name": "studyatrium.app" }]`. |
 
 `workers_dev` and `preview_urls` stay `false`, `observability` stays exactly `{ "enabled": false }`, `logpush`
@@ -104,10 +103,73 @@ a key id (the id is public, not a secret):
 printf %s "AKIA..." | openssl dgst -sha256 -binary | basenc --base64url | cut -c1-8
 ```
 
-## 4. A WAF rate limiting rule in front of the Worker (optional)
+## 4. WAF custom rule: only the Worker's paths (owner step)
 
-The Worker's own limit (the Rate Limiting binding) is per Cloudflare location and eventually consistent, so it is
-approximate. A zone rate limiting rule is a coarse second layer that runs before the Worker. The Free plan allows
+The Worker already answers 404 and 405 for everything else, but a request that Cloudflare blocks first never
+costs a Worker invocation (100,000 a day on the Free plan, section 2). The rule is set in the dashboard by the
+owner; this repository never changes Cloudflare. Create it once per link host:
+
+1. Dashboard, the zone, Security, Security rules, Create rule, Custom rules.
+2. Rule name: `voice-bridge allow-list`.
+3. Choose "Edit expression" and paste the expression below, with the host replaced by your link host if it is not
+   `voice.studyatrium.app`.
+4. Action: **Block**. Leave the response as the default.
+5. Place the rule first (or deploy it as the only custom rule) and Deploy.
+
+<!-- waf-expression:begin -->
+```text
+http.host eq "voice.studyatrium.app" and not (
+  (http.request.uri.path eq "/oauth/authorize" and http.request.method in {"GET" "POST"})
+  or (http.request.uri.path eq "/oauth/callback" and http.request.method eq "GET")
+  or (http.request.uri.path eq "/oauth/token" and http.request.method eq "POST")
+  or (http.request.uri.path eq "/healthz" and http.request.method eq "GET")
+  or (starts_with(http.request.uri.path, "/static/") and http.request.method eq "GET")
+)
+```
+<!-- waf-expression:end -->
+
+The rule reads: for this host, block every request that is not one of these path and method pairs. The list is
+derived from the Worker's route table (`edge/src/core/routes.ts`):
+
+<!-- waf-surface:begin -->
+- `GET, POST /oauth/authorize`
+- `GET /oauth/callback`
+- `POST /oauth/token`
+- `GET /healthz`
+- `GET /static/*`
+<!-- waf-surface:end -->
+
+Notes:
+
+- Both blocks above are checked by `edge/test/waf.test.ts`: the build fails if a route is added, removed or given
+  another method in `routes.ts` without this section being updated. Update the rule in the dashboard at the same time.
+- `/static/` is allowed as a prefix; the Worker narrows it to one to three plain segments and answers 404 for the rest.
+- `HEAD` and `OPTIONS` are blocked as well (the Worker would answer 405). The path match is exact and
+  case-sensitive, so `/oauth/token/` is blocked, as it would be a 404.
+- A blocked request gets Cloudflare's 403 page. Cloudflare records the client IP, path, user agent and country in
+  Security Events (kept up to 31 days); the privacy text must name it, as for the rule of section 5.
+
+## 5. Rate limits, and a Cloudflare rate limiting rule as a second layer (optional)
+
+The Worker counts every route per client address with the Workers Rate Limiting binding. Counters are keyed by a
+keyed hash of the limiter name and the address, never a raw address. The approved limits, which are the template in
+`edge/wrangler.json` and `LIMIT_POLICY` in `edge/src/core/limits.ts`:
+
+| Route | Limiter (binding) | Limit |
+| --- | --- | --- |
+| `GET` and `POST /oauth/authorize` (together) | `authorize` (`RL_AUTHORIZE`) | 10 a minute per IP |
+| `POST /oauth/token` | `token` (`RL_TOKEN`) | 60 a minute per IP |
+| `GET /healthz` | `health` (`RL_HEALTH`) | 30 a minute per IP |
+| `GET /oauth/callback` | `callback` (`RL_CALLBACK`) | 10 a minute per IP (own budget, one call per linking attempt) |
+| `GET /static/*` | `static` (`RL_STATIC`) | 60 a minute per IP (stylesheet, fonts, icon of a visit) |
+
+An exhausted limit is answered with 429 and `Retry-After: 60`. If the limiter cannot answer, the request is refused
+with 503 (fail closed).
+
+Known limitation of the binding, which is why a second layer can be worth having: a counter exists per Cloudflare
+location and is eventually consistent, so the limit is approximate, and one address reaching several locations has
+a budget in each. The binding also supports only windows of 10 or 60 seconds. A zone rate limiting rule is a coarse
+second layer that runs before the Worker. The Free plan allows
 one rule, counted per IP, with a 10 second window and a 10 second block (Security, WAF, Rate limiting rules):
 
 - When: `http.host eq "voice.studyatrium.app"`
@@ -120,21 +182,23 @@ Cloudflare records the client IP, path, user agent and country for a blocked req
 to 31 days. That is the cost of this layer, and the privacy text must name it if the rule is kept (push-relay made
 the same decision; it is still open for this project, ADR 0001 section 10).
 
-## 5. Checking a deployment
+## 6. Checking a deployment
 
 After every deploy:
 
 1. `curl -s https://voice.studyatrium.app/healthz` shows `"status":"ok"`, `"regions":{"eu-west-1":"ok"}` and a
    `credential` equal to the fingerprint of the key you set.
-2. `curl -s -o /dev/null -w '%{http_code}\n' https://voice.studyatrium.app/nope` is 404, and
-   `curl -s -o /dev/null -w '%{http_code}\n' https://voice.studyatrium.app/oauth/token` is 405 (a `GET`).
+2. With the WAF rule of section 4 in place, `curl -s -o /dev/null -w '%{http_code}\n' https://voice.studyatrium.app/nope`
+   is 403 (Cloudflare's block page, the Worker is not reached), and the same for a `GET` of
+   `https://voice.studyatrium.app/oauth/token`. A `POST` to `/oauth/token` without a body is the Worker's own 415.
+   Without the rule the two answers are 404 and 405.
 3. The first real linking exercises `/oauth/authorize`, `/oauth/callback` and `/oauth/token` (ADR 0001 section 18,
    phase 4). Until the link function has its phase 1 code, the function URL answers the stub's error and the
    Worker turns it into 503.
-4. Repeat the log check of section 6 once; a deployment from an old copy of the configuration can switch a log
+4. Repeat the log check of section 7 once; a deployment from an old copy of the configuration can switch a log
    setting back on.
 
-## 6. Logs, and what Cloudflare keeps anyway
+## 7. Logs, and what Cloudflare keeps anyway
 
 The configuration sets `observability.enabled` to `false` and `logpush` to `false` and declares no tail consumer.
 The code never calls the console. Tests pin this for the committed template, but the deployed file is git-ignored,
@@ -156,21 +220,22 @@ section 10, claims E1 to E3):
 - Edge analytics (request counts, status codes).
 - The counters of the Rate Limiting binding, keyed by a keyed hash, per location, for a time Cloudflare does not
   state. Cloudflare never receives a raw address from the Worker.
-- Security Events of the WAF rule of section 4, if you create it.
+- Security Events of the WAF custom rule (section 4) and of the optional rate limiting rule (section 5).
 - TLS ends at Cloudflare: for the duration of a request it handles the Alexa linking parameters, the typed server
   address, the sealed `state`, the assertion on the callback, codes, tokens and the client secret in the Basic
   header. The Worker does not log or store them.
 
-## 7. Alerting
+## 8. Alerting
 
 The Free plan stops serving at 100,000 requests a day (reset at midnight UTC). Monitor
 `https://voice.studyatrium.app/healthz` from the status page: it answers 200 with `ok`, and 503 when the link
 function cannot be reached or refuses the signature. If the account offers a Workers usage notification on the
 Free plan, enable it (Notifications, Add).
 
-## 8. A second app
+## 9. A second app
 
 The code never changes. For the next app: its own zone or subdomain and DNS record (section 2), a copy of the
-template with `name`, `app_id`, that app's `link_origin` and three new `namespace_id` values (section 1), its own
+template with `name`, `app_id`, that app's `link_origin` and five new `namespace_id` values (section 1), its own WAF
+rule with that host (section 4), its own
 IAM user and secrets (section 3; never share a credential between apps), deploy with `-c wrangler.<app2>.json`,
 set fail closed. The tests assert that no source file knows an app by name or branches on an app id.

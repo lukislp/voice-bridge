@@ -25,7 +25,6 @@ export function rawConfig(overrides: Record<string, unknown> = {}): Record<strin
     app_id: "test-app",
     region: "eu-west-1",
     link_origin: LINK_ORIGIN,
-    limit_periods: { authorize: 60, token: 10, health: 60 },
     ...overrides,
   };
 }
@@ -52,7 +51,13 @@ export function fakeLimiter(allow = true): FakeLimiter {
 export type FakeLimiters = Record<LimiterName, FakeLimiter> & Limiters;
 
 export function fakeLimiters(): FakeLimiters {
-  return { authorize: fakeLimiter(), token: fakeLimiter(), health: fakeLimiter() };
+  return {
+    authorize: fakeLimiter(),
+    callback: fakeLimiter(),
+    token: fakeLimiter(),
+    static: fakeLimiter(),
+    health: fakeLimiter(),
+  };
 }
 
 export type Script = (request: UpstreamRequest, attempt: number) => UpstreamResult;

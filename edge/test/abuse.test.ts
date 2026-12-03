@@ -1,20 +1,51 @@
 import { describe, expect, it } from "vitest";
 import { createHandler } from "../src/core/handler.js";
+import { LIMIT_POLICY } from "../src/core/limits.js";
+import type { LimiterName } from "../src/core/routes.js";
 import { BASIC, get, htmlResult, jsonResult, post, rig, testFingerprint, testHasher, FORM } from "./helpers.js";
 import { createKeyHasher } from "../src/adapters/keyed-hash.js";
 
-describe("per-IP limits on POST /oauth/authorize and /oauth/token (ADR 0001 section 7, Abuse)", () => {
-  it("counts the authorize form against RL_AUTHORIZE and the token call against RL_TOKEN, nothing else", async () => {
+describe("per-IP limits per route (ADR 0001 section 7, Abuse)", () => {
+  const ROUTES: [string, () => Request, LimiterName][] = [
+    ["GET /oauth/authorize", () => get("/oauth/authorize?x=1"), "authorize"],
+    ["POST /oauth/authorize", () => post("/oauth/authorize"), "authorize"],
+    ["GET /oauth/callback", () => get("/oauth/callback?x=1"), "callback"],
+    ["POST /oauth/token", () => post("/oauth/token"), "token"],
+    ["GET /static/style.css", () => get("/static/style.css"), "static"],
+    ["GET /healthz", () => get("/healthz"), "health"],
+  ];
+
+  it("states the approved numbers: authorize 10, token 60, healthz 30 a minute, callback 10, static 60", () => {
+    expect(LIMIT_POLICY.authorize).toMatchObject({ limit: 10, periodSeconds: 60 });
+    expect(LIMIT_POLICY.token).toMatchObject({ limit: 60, periodSeconds: 60 });
+    expect(LIMIT_POLICY.health).toMatchObject({ limit: 30, periodSeconds: 60 });
+    expect(LIMIT_POLICY.callback).toMatchObject({ limit: 10, periodSeconds: 60 });
+    expect(LIMIT_POLICY.static).toMatchObject({ limit: 60, periodSeconds: 60 });
+  });
+
+  it.each(ROUTES)("counts %s against exactly the %s limiter, once", async (_name, make, limiter) => {
     const r = rig();
-    await r.handle(post("/oauth/authorize"));
-    await r.handle(post("/oauth/token"));
+    await r.handle(make());
+    for (const name of Object.keys(r.limiters) as LimiterName[]) {
+      expect(r.limiters[name].calls, name).toHaveLength(name === limiter ? 1 : 0);
+    }
+  });
+
+  it.each(ROUTES)("answers %s with 429 and the window as Retry-After when its bucket is empty", async (_name, make, limiter) => {
+    const r = rig();
+    r.limiters[limiter].limit = () => Promise.resolve({ success: false });
+    const response = await r.handle(make());
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe(String(LIMIT_POLICY[limiter].periodSeconds));
+    expect(r.upstream.requests).toHaveLength(0);
+  });
+
+  it("lets the authorize page and the authorize form share one key, so together they get 10 a minute", async () => {
+    const r = rig();
     await r.handle(get("/oauth/authorize"));
-    await r.handle(get("/oauth/callback"));
-    await r.handle(get("/static/x.css"));
-    expect(r.limiters.authorize.calls).toHaveLength(1);
-    expect(r.limiters.token.calls).toHaveLength(1);
-    expect(r.limiters.health.calls).toHaveLength(0);
-    expect(r.upstream.requests).toHaveLength(5);
+    await r.handle(post("/oauth/authorize"));
+    expect(r.limiters.authorize.calls).toHaveLength(2);
+    expect(r.limiters.authorize.calls[0]).toBe(r.limiters.authorize.calls[1]);
   });
 
   it("answers an exhausted token bucket with 429, a Retry-After and a JSON error, and calls nothing", async () => {
@@ -22,7 +53,7 @@ describe("per-IP limits on POST /oauth/authorize and /oauth/token (ADR 0001 sect
     r.limiters.token.limit = () => Promise.resolve({ success: false });
     const response = await r.handle(post("/oauth/token", "a=b", { authorization: BASIC }));
     expect(response.status).toBe(429);
-    expect(response.headers.get("retry-after")).toBe("10");
+    expect(response.headers.get("retry-after")).toBe("60");
     expect(await response.json()).toEqual({ error: "temporarily_unavailable" });
     expect(r.upstream.requests).toHaveLength(0);
   });

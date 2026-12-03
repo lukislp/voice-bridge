@@ -1,7 +1,5 @@
 // Shared vocabulary of the edge Worker. Mirrors ADR 0001 sections 6, 7, 10 and 12.
 
-export type LimitPeriodSeconds = 10 | 60;
-
 /** The one region of a voice-bridge instance (ADR 0001 section 12). */
 export const REGION = "eu-west-1";
 
@@ -24,12 +22,6 @@ export interface AppConfig {
   region: typeof REGION;
   /** Origin of the link function URL, for example https://abc.lambda-url.eu-west-1.on.aws. */
   linkOrigin: string;
-  /** Window of each limiter binding. The counts live in the binding itself. */
-  limitPeriods: {
-    authorize: LimitPeriodSeconds;
-    token: LimitPeriodSeconds;
-    health: LimitPeriodSeconds;
-  };
   /** Deadline for every route except the token route, which has its own lower cap. */
   upstreamTimeoutMs: number;
 }
