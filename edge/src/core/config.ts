@@ -1,4 +1,4 @@
-import type { AppConfig, LimitPeriodSeconds } from "./types.js";
+import type { AppConfig } from "./types.js";
 import { REGION } from "./types.js";
 
 /** Thrown for a configuration that cannot work. The message lists every problem found. */
@@ -11,7 +11,6 @@ export class ConfigError extends Error {
 
 const APP_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const DEFAULT_TIMEOUT_MS = 10_000;
-const LIMITERS = ["authorize", "token", "health"] as const;
 
 type Raw = Record<string, unknown>;
 
@@ -48,14 +47,6 @@ function parseLinkOrigin(value: unknown, problems: string[]): string {
     return "";
   }
   return url.origin;
-}
-
-function parsePeriod(value: unknown, label: string, problems: string[]): LimitPeriodSeconds {
-  if (value === 10 || value === 60) {
-    return value;
-  }
-  problems.push(`${label} must be 10 or 60 (the periods the rate limiting binding supports)`);
-  return 60;
 }
 
 function parseTimeout(value: unknown, problems: string[]): number {
@@ -96,19 +87,10 @@ export function parseConfig(input: unknown): AppConfig {
   }
   const linkOrigin = parseLinkOrigin(raw.link_origin, problems);
 
-  const periods = raw.limit_periods;
-  const parsed = { authorize: 60, token: 60, health: 60 } as Record<(typeof LIMITERS)[number], LimitPeriodSeconds>;
-  if (!isRecord(periods)) {
-    problems.push("limit_periods must hold authorize, token and health");
-  } else {
-    for (const name of LIMITERS) {
-      parsed[name] = parsePeriod(periods[name], `limit_periods.${name}`, problems);
-    }
-  }
   const upstreamTimeoutMs = parseTimeout(raw.upstream_timeout_ms, problems);
 
   if (problems.length > 0 || typeof appId !== "string") {
     throw new ConfigError(problems);
   }
-  return { appId, region: REGION, linkOrigin, limitPeriods: parsed, upstreamTimeoutMs };
+  return { appId, region: REGION, linkOrigin, upstreamTimeoutMs };
 }

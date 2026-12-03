@@ -34,8 +34,6 @@ describe("APP_CONFIG", () => {
     ["a foreign host", { link_origin: "https://evil.example.org" }, /Lambda function URL/],
     ["a function URL of another region", { link_origin: "https://exampleexampleexample.lambda-url.eu-central-1.on.aws" }, /Lambda function URL/],
     ["a look-alike suffix", { link_origin: "https://exampleexampleexample.lambda-url.eu-west-1.on.aws.evil.example" }, /Lambda function URL/],
-    ["a period of 30", { limit_periods: { authorize: 30, token: 60, health: 60 } }, /limit_periods\.authorize/],
-    ["a missing limiter period", { limit_periods: { authorize: 60, token: 60 } }, /limit_periods\.health/],
     ["a timeout of 500", { upstream_timeout_ms: 500 }, /upstream_timeout_ms/],
   ])("refuses %s", (_name, overrides, message) => {
     expect(() => parseConfig(rawConfig(overrides))).toThrow(message);

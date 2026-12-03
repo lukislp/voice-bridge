@@ -28,12 +28,34 @@ with `Allow`. Methods follow ADR section 6.
 
 | Route | Method | Counted by | Body cap | Query forwarded | Deadline |
 | --- | --- | --- | --- | --- | --- |
-| `/oauth/authorize` | `GET` | none | none | yes (rebuilt, see below) | `upstream_timeout_ms` |
+| `/oauth/authorize` | `GET` | `RL_AUTHORIZE` per IP | none | yes (rebuilt, see below) | `upstream_timeout_ms` |
 | `/oauth/authorize` | `POST` | `RL_AUTHORIZE` per IP | 8 KiB | no | `upstream_timeout_ms` |
-| `/oauth/callback` | `GET` | none | none | yes (rebuilt) | `upstream_timeout_ms` |
+| `/oauth/callback` | `GET` | `RL_CALLBACK` per IP | none | yes (rebuilt) | `upstream_timeout_ms` |
 | `/oauth/token` | `POST` | `RL_TOKEN` per IP | 4 KiB | no | at most 4.3 s |
-| `/static/<name>` (up to 3 plain segments) | `GET` | none | none | no | `upstream_timeout_ms` |
+| `/static/<name>` (up to 3 plain segments) | `GET` | `RL_STATIC` per IP | none | no | `upstream_timeout_ms` |
 | `/healthz` | `GET` | `RL_HEALTH` per IP | none | no | `upstream_timeout_ms` |
+
+## Rate limits and the WAF rule
+
+Every route is counted per client address by a Workers Rate Limiting binding. The limits are written once in
+`src/core/limits.ts` (`LIMIT_POLICY`); `wrangler.json` declares the same numbers and a test fails if the two differ.
+
+| Limiter | Routes | Limit |
+| --- | --- | --- |
+| `authorize` (`RL_AUTHORIZE`) | `GET` and `POST /oauth/authorize`, one shared budget | 10 a minute per IP |
+| `token` (`RL_TOKEN`) | `POST /oauth/token` | 60 a minute per IP |
+| `health` (`RL_HEALTH`) | `GET /healthz` | 30 a minute per IP |
+| `callback` (`RL_CALLBACK`) | `GET /oauth/callback` | 10 a minute per IP |
+| `static` (`RL_STATIC`) | `GET /static/*` | 60 a minute per IP |
+
+An empty bucket is a 429 with `Retry-After: 60` (the token route answers JSON `temporarily_unavailable`); a
+limiter that cannot answer is a 503. The callback has its own budget so it does not eat the authorize one (one
+callback per linking attempt), and static assets are cheap but unbounded without one. The binding counts per
+Cloudflare location and is eventually consistent, so the limit is approximate.
+
+The Cloudflare WAF custom rule that blocks every path and method outside the table above is set by the owner in
+the dashboard. Its expression is in [the runbook](../docs/ops/cloudflare-setup.md) section 4, and
+`test/waf.test.ts` fails when it no longer matches `src/core/routes.ts` (`publicSurface()`, `src/core/waf.ts`).
 
 - POST bodies must be `application/x-www-form-urlencoded` (optionally `charset=utf-8`); anything else is 415.
   The size is checked by declared length and again while reading, before the function is called.
@@ -126,11 +148,10 @@ Rotating `RATE_LIMIT_KEY_SECRET` only resets the counters.
 | `app_id` | Lower-case id of the app (`a-z`, `0-9`, `-`). Only checked for shape. |
 | `region` | Must be `eu-west-1`. |
 | `link_origin` | The function URL origin, `https://<id>.lambda-url.eu-west-1.on.aws` (OpenTofu output `link_function_url`, without the trailing slash). Any other host is refused, so a signature never goes elsewhere. |
-| `limit_periods` | Window in seconds (10 or 60) of `authorize`, `token` and `health`. Must equal the `period` of the matching `ratelimits` entry (a test pins the template). |
 | `upstream_timeout_ms` | Optional, 1000 to 25000, default 10000. The token route is additionally capped at 4300. |
 
-The rate limit counts are in `ratelimits` (`RL_AUTHORIZE` 10 a minute, `RL_TOKEN` 60 a minute, `RL_HEALTH` 30 a
-minute per Cloudflare location and address). Those numbers are a proposal, see the pull request.
+The rate limit counts are in `ratelimits` and must match `LIMIT_POLICY` (see Rate limits above). `limit_periods`
+is gone from `APP_CONFIG`: the windows now come from `LIMIT_POLICY`; a leftover `limit_periods` is ignored.
 
 ## `/healthz` and the credential fingerprint
 

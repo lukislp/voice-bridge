@@ -20,7 +20,9 @@ export interface Env {
   RATE_LIMIT_KEY_SECRET: string;
   /** Rate limiting bindings; their counts and windows are set in the wrangler configuration. */
   RL_AUTHORIZE: RateLimiter;
+  RL_CALLBACK: RateLimiter;
   RL_TOKEN: RateLimiter;
+  RL_STATIC: RateLimiter;
   RL_HEALTH: RateLimiter;
 }
 
@@ -58,7 +60,7 @@ export function loadRuntime(env: Env): Runtime {
   if (typeof env.RATE_LIMIT_KEY_SECRET !== "string" || env.RATE_LIMIT_KEY_SECRET.length < MIN_SECRET_LENGTH) {
     problems.push(`secret RATE_LIMIT_KEY_SECRET is missing or shorter than ${String(MIN_SECRET_LENGTH)} characters`);
   }
-  for (const name of ["RL_AUTHORIZE", "RL_TOKEN", "RL_HEALTH"] as const) {
+  for (const name of ["RL_AUTHORIZE", "RL_CALLBACK", "RL_TOKEN", "RL_STATIC", "RL_HEALTH"] as const) {
     if (!isLimiter(env[name])) {
       problems.push(`rate limiting binding ${name} is missing`);
     }
@@ -73,6 +75,12 @@ export function loadRuntime(env: Env): Runtime {
     credentials,
     credentialFingerprint: createCredentialFingerprint(credentials.accessKeyId),
     keyHasher: createKeyHasher(env.RATE_LIMIT_KEY_SECRET),
-    limiters: { authorize: env.RL_AUTHORIZE, token: env.RL_TOKEN, health: env.RL_HEALTH },
+    limiters: {
+      authorize: env.RL_AUTHORIZE,
+      callback: env.RL_CALLBACK,
+      token: env.RL_TOKEN,
+      static: env.RL_STATIC,
+      health: env.RL_HEALTH,
+    },
   };
 }
