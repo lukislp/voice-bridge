@@ -105,8 +105,8 @@ func TestNewKeyRing(t *testing.T) {
 			t.Errorf("%s: %s", format, out)
 		}
 	}
-	if r.LogValue().String() != r.String() || r.GoString() != r.String() {
-		t.Error("LogValue/GoString")
+	if r.GoString() != r.String() {
+		t.Error("GoString")
 	}
 	var nilRing *KeyRing
 	if nilRing.String() != "core.KeyRing(nil)" || nilRing.expect(PurposeLink) == nil {
@@ -140,7 +140,7 @@ func TestClientSecrets(t *testing.T) {
 		}
 	}
 	out := fmt.Sprintf("%v %+v %#v %s", c, c, c, c)
-	if strings.Contains(out, "first-secret") || c.LogValue().String() != c.String() || c.GoString() != c.String() {
+	if strings.Contains(out, "first-secret") || c.GoString() != c.String() {
 		t.Errorf("secrets printed: %s", out)
 	}
 	var nilSecrets *ClientSecrets

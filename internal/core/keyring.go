@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"time"
 )
@@ -118,6 +117,3 @@ func (r *KeyRing) GoString() string { return r.String() }
 
 // Format prints String for every verb.
 func (r *KeyRing) Format(f fmt.State, _ rune) { writeRedacted(f, r.String()) }
-
-// LogValue returns the description for log/slog.
-func (r *KeyRing) LogValue() slog.Value { return slog.StringValue(r.String()) }

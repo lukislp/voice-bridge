@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
-	"log/slog"
 	"sort"
 )
 
@@ -76,6 +75,3 @@ func (c *ClientSecrets) GoString() string { return c.String() }
 
 // Format prints String for every verb.
 func (c *ClientSecrets) Format(f fmt.State, _ rune) { writeRedacted(f, c.String()) }
-
-// LogValue returns the description for log/slog.
-func (c *ClientSecrets) LogValue() slog.Value { return slog.StringValue(c.String()) }
