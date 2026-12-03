@@ -19,6 +19,9 @@ skill to their own server, and forwards each request to that server.
 - **Vendor neutral.** The core is protocol and linking logic behind ports. The
   runtime, the key source and the assistant platform are adapters.
 
+Every privacy statement about the bridge has a row, with its evidence and its test, in
+[docs/privacy-claims.md](docs/privacy-claims.md); a test fails when a row's evidence no longer exists.
+
 ## Status
 
 Phase 1 (core, ports, skill; no cloud). Nothing is deployed yet. The architecture
