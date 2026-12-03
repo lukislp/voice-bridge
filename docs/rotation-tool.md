@@ -87,7 +87,8 @@ rotate alert -app APP -alarm-topic-arn ARN -run-url URL
   workflow's OIDC login). The tool reads kid names with `DescribeParameters` (names and types, never a value), writes
   with `PutParameter` and `Overwrite: false`, deletes with `DeleteParameter`. A key is 32 bytes from `crypto/rand`,
   held in memory and in the request body only, and wiped afterwards. After a write the tool lists the names again and
-  fails when the new kid is missing.
+  fails when the new kid is missing. A listing can trail a fresh write by seconds, so a missing kid is looked for up to
+  five times, waiting 1, 2, 4 and 8 seconds in between (15 seconds at most); a listing that fails is not retried.
 - Exit codes: 0 done, 1 the run failed or raised an alert, 2 usage. An alert (a kid that starts like a date but is
   none, a kid that exists in one region only and activates within the hour, a stage that would not sort above the
   existing kids, no first key set) changes nothing for that key type and fails the run.
@@ -107,7 +108,9 @@ rotate alert -app APP -alarm-topic-arn ARN -run-url URL
   login, so a run that is not set up fails with nothing done.
 - One run per app at a time, never cancelled. The runner is hardened with an egress allow-list of the build and the
   three regional AWS endpoints it needs (STS, SSM, SNS).
-- A failed acting run publishes a fixed text (the app and the run URL) to the alarm topic, when it exists.
+- A failed acting run publishes a fixed text (the app and the run URL) to the alarm topic, when it exists. The alert
+  needs the AWS credentials, so a run that fails before them (the OIDC login, for example a wrong role ARN or a
+  broken trust) raises no alert: the only notice is GitHub's own failure mail for the workflow run.
 - `tools/rotateworkflow` tests the file: no artifact upload, no shell trace, no `--debug`, no `GITHUB_ENV`, no secret
   reference, only actions pinned to a commit.
 
