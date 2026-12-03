@@ -167,8 +167,7 @@ func (c *Client) Call(ctx context.Context, call ports.ServerCall) (ports.ServerR
 	}
 	// The target is a user's server by design (ADR 0001, section 7). The guard is the dialer:
 	// every resolved address passes core.CheckAddr at connect time, and only that address is
-	// dialed. Static analysis cannot see a guard in DialContext, hence the suppression.
-	// codeql[go/request-forgery]
+	// dialed. Static analysis cannot see a guard inside DialContext (CodeQL go/request-forgery).
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, errRefused) {
