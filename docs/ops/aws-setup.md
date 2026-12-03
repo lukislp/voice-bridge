@@ -235,9 +235,9 @@ The workflow input `package_source` is `stub` (the default) or `build`. `build` 
 `infra/scripts/build-package.sh`: `./cmd/APP` is compiled for `linux/arm64` with `CGO_ENABLED=0`, `-trimpath` and no
 build id or VCS stamp, stored as `bootstrap` in a zip together with `skills/APP/profile.json` at the path
 `TF_VAR_profile_path` names, and the base64 SHA-256 of the zip is handed to OpenTofu. It stops when `cmd/APP` or the
-profile does not exist, and it fails early with a clear message while `go.mod` is missing. All of that comes with phase 1,
-so until then the deploy uses `stub`, the default: an inert placeholder that exits. Switch to `build` once phase 1 is
-merged.
+profile does not exist, and the workflow fails early with a clear message while `go.mod` is missing. All of that
+comes with phase 1, so until then the deploy uses `stub`, the default: an inert placeholder that exits. Switch to
+`build` once phase 1 is merged.
 
 The workflow is inert until section 7 is done: both jobs refuse to start while a variable is missing, and the role
 they would assume does not exist before the bootstrap.
