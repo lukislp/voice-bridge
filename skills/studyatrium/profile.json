@@ -36,7 +36,7 @@
   },
   "default_time_zone": "Europe/Berlin",
   "timeouts": {
-    "server_call_ms": 3000,
+    "server_call_ms": 4500,
     "request_budget_ms": 6000,
     "refresh_budget_ms": 2500,
     "token_deadline_ms": 4000
