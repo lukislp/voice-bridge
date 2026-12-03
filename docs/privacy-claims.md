@@ -122,10 +122,12 @@ are open work or open decisions, not claims; the privacy text must not state the
 - **G2: the standard-error startup line.** The README and the ADR say "no log". Strictly, the binary writes one line
   to standard error on a failed start (B2). Lambda cannot ship it (I1), so it reaches no store, but no test pins its
   content except for the two named in B2.
-- **G3: the server side of `Alexa__Enabled=false`.** ADR 0001, section 14 says a server with the switch off answers
-  `404` for the OAuth client and refuses existing keys with `401`. That is a change in `lukislp/studylife` (phase 2,
-  item 10) and not in this repository. B11 covers what the bridge does with those answers, not that the server gives
-  them.
+- **G3 (closed 2026-12-03): the server side of `Alexa__Enabled=false`.** ADR 0001, section 14 says a server with the
+  switch off answers `404` for the OAuth client and refuses existing keys with `401`, keeping them. This lives in
+  lukislp/studylife (PR 685), outside this repository's check, and is pinned there by the tests
+  AlexaBuiltInClientTests.AnExistingKeyOfTheClient_IsRefused, NoNewLink_IsPossible,
+  TheClientIsGone_ForTheBridgesProbe_AndForSignedInUsers and TheUserCanStillListAndRevokeTheirKeys. B11 covers what
+  the bridge does with those answers. The privacy policy states both since version 1.11.
 - **G4: the optional rate limiting rule.** The runbook (section 5) says the decision to keep the optional Cloudflare
   rate limiting rule "is still open for this project". ADR 0001 records no decision. The Security Events cost of the
   allow-list rule in section 4 is not optional (P1); the second rule would add the same cost. Until it is decided
