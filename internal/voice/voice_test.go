@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -465,7 +464,7 @@ func TestBoundServerClient(t *testing.T) {
 			t.Fatalf("calls = %+v", calls)
 		}
 		c := calls[0]
-		if c.Method != http.MethodGet || c.Origin.String() != testOrigin || c.Path != "/api/courses" ||
+		if c.Method != ports.MethodGet || c.Origin.String() != testOrigin || c.Path != "/api/courses" ||
 			c.Query.Get("limit") != "5" || c.APIKeyHeader != "X-Api-Key" || c.APIKey != testAPIKey ||
 			c.Body != nil || c.MaxResponseBytes != 256<<10 || c.Timeout != 3*time.Second {
 			t.Errorf("call = %+v", c)
@@ -483,7 +482,7 @@ func TestBoundServerClient(t *testing.T) {
 		}
 		f.handle(t, f.body(t, reqOpts{token: f.token(t, core.TypeAccess, "")}))
 		calls := f.up.recorded()
-		if len(calls) != 2 || calls[0].Method != http.MethodPost || string(calls[0].Body) != `{"a":1}` ||
+		if len(calls) != 2 || calls[0].Method != ports.MethodPost || string(calls[0].Body) != `{"a":1}` ||
 			calls[0].APIKey != testAPIKey || calls[0].Query != nil {
 			t.Fatalf("calls = %+v", calls)
 		}

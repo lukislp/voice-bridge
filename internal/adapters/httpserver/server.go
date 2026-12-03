@@ -40,9 +40,19 @@ var staticFiles embed.FS
 type Linking interface {
 	Authorize(q url.Values) linking.Result
 	Submit(ctx context.Context, form url.Values) linking.Result
-	Callback(ctx context.Context, q url.Values) linking.Result
+	Callback(ctx context.Context, q url.Values, bindCookie string) linking.Result
 	Token(ctx context.Context, req linking.TokenRequest) linking.TokenResult
+	ValidRedirect(loc string) bool
 }
+
+// BindCookieName is the browser binding cookie (ADR 0001, section 6). The __Host- prefix makes
+// the browser refuse it without Secure, with a Domain or with a Path other than /. The edge
+// Worker forwards exactly this cookie: Set-Cookie on POST /oauth/authorize, Cookie on GET
+// /oauth/callback.
+const BindCookieName = "__Host-vb_bind"
+
+// bindCookieMaxAge is the lifetime of the cookie in seconds: the link state's 10 minutes.
+const bindCookieMaxAge = 600
 
 // New returns the handler of the link endpoints.
 func New(svc Linking) http.Handler {
@@ -118,7 +128,11 @@ func (h *handler) callback(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	h.write(w, r, h.svc.Callback(r.Context(), r.URL.Query()))
+	var bind string
+	if c, err := r.Cookie(BindCookieName); err == nil {
+		bind = c.Value
+	}
+	h.write(w, r, h.svc.Callback(r.Context(), r.URL.Query(), bind))
 }
 
 func (h *handler) token(w http.ResponseWriter, r *http.Request) {
@@ -197,11 +211,23 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // write turns a linking result into an answer.
 func (h *handler) write(w http.ResponseWriter, r *http.Request, res linking.Result) {
+	switch {
+	case res.SetBindCookie != "":
+		http.SetCookie(w, &http.Cookie{Name: BindCookieName, Value: res.SetBindCookie, Path: "/", MaxAge: bindCookieMaxAge,
+			Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	case res.ClearBindCookie:
+		http.SetCookie(w, &http.Cookie{Name: BindCookieName, Value: "", Path: "/", MaxAge: -1,
+			Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	}
 	if res.Kind == linking.Redirect {
-		// Redirect targets come from internal/linking only: an assistant redirect URI of the
-		// profile (exact match), or the connect page of the server the user typed, after the
-		// address rules and the probes (ADR 0001, section 6). Never a raw request parameter.
-		// codeql[go/unvalidated-url-redirection]
+		// Redirect targets come from internal/linking only; this last check refuses anything
+		// that is not an assistant redirect URI of the profile or a connect page of a server
+		// that passes the address rules, so a bug elsewhere cannot make an open redirect.
+		if !h.isValidRedirect(res.Location) {
+			w.Header().Del("Set-Cookie")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Location", res.Location)
 		w.WriteHeader(res.Status)
 		return
@@ -214,6 +240,9 @@ func (h *handler) write(w http.ResponseWriter, r *http.Request, res linking.Resu
 	w.WriteHeader(res.Status)
 	_ = pageTemplate.Execute(w, view)
 }
+
+// isValidRedirect is the last-line check of a redirect target (linking.Service.ValidRedirect).
+func (h *handler) isValidRedirect(loc string) bool { return h.svc.ValidRedirect(loc) }
 
 type pageView struct {
 	Lang    string

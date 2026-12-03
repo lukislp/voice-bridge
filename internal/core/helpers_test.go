@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"testing"
 	"time"
 )
@@ -80,3 +81,6 @@ func testLink(t *testing.T) Link {
 const testVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 
 var testChallenge = S256(testVerifier)
+
+// testBinding is the browser binding digest of the tests.
+var testBinding = sha256.Sum256([]byte("browser binding"))

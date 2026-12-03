@@ -3,7 +3,6 @@ package linking
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -29,8 +28,8 @@ func TestCallbackSuccess(t *testing.T) {
 	f := newFixture(t)
 	state := f.startLinking(t)
 	f.up.reset()
-	res := f.svc.Callback(context.Background(), callbackQuery(state))
-	if res.Kind != Redirect || res.Status != http.StatusFound {
+	res := f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
+	if res.Kind != Redirect || res.Status != ports.StatusFound {
 		t.Fatalf("got %+v", res)
 	}
 	if !strings.HasPrefix(res.Location, testRedirect0+"?") {
@@ -75,7 +74,7 @@ func TestCallbackSuccess(t *testing.T) {
 	if exchange == nil || versionCalls != 1 {
 		t.Fatalf("calls = %+v", f.up.recorded())
 	}
-	if exchange.Method != http.MethodPost || exchange.Origin.String() != testOrigin || exchange.APIKey != "" ||
+	if exchange.Method != ports.MethodPost || exchange.Origin.String() != testOrigin || exchange.APIKey != "" ||
 		exchange.MaxResponseBytes != maxExchangeBytes {
 		t.Errorf("exchange call = %+v", *exchange)
 	}
@@ -141,7 +140,7 @@ func TestCallbackStateErrors(t *testing.T) {
 			q := tc.query(f, state)
 			f.up.reset()
 			f.clock.Advance(tc.advance)
-			res := f.svc.Callback(context.Background(), q)
+			res := f.svc.Callback(context.Background(), q, f.cookie)
 			if res.Kind != ShowErrorPage || res.Status != tc.status || res.Page.Problem != tc.want {
 				t.Fatalf("got %+v", res)
 			}
@@ -162,8 +161,8 @@ func TestCallbackAccessDenied(t *testing.T) {
 			state := f.startLinking(t)
 			f.up.reset()
 			q := url.Values{"state": {state}, "error": {errCode}}
-			res := f.svc.Callback(context.Background(), q)
-			if res.Kind != Redirect || res.Status != http.StatusFound {
+			res := f.svc.Callback(context.Background(), q, f.cookie)
+			if res.Kind != Redirect || res.Status != ports.StatusFound {
 				t.Fatalf("got %+v", res)
 			}
 			if want := testRedirect0 + "?error=access_denied&state=" + testAssistState; res.Location != want {
@@ -180,14 +179,14 @@ func TestCallbackKeysUnavailable(t *testing.T) {
 	f := newFixture(t)
 	state := f.startLinking(t)
 	f.keys.setErr(ports.ErrKeysUnavailable)
-	res := f.svc.Callback(context.Background(), callbackQuery(state))
-	if res.Status != http.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
+	res := f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
+	if res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
 	f.keys.setErr(nil)
 	f.keys.set = keySet(t, f.profile, false, true, true)
-	res = f.svc.Callback(context.Background(), callbackQuery(state))
-	if res.Status != http.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
+	res = f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
+	if res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("token-only keys: %+v", res)
 	}
 }
@@ -224,8 +223,8 @@ func TestCallbackExchangeFailures(t *testing.T) {
 			f := newFixture(t)
 			state := f.startLinking(t)
 			f.up.set(routeExchange, tc.exchange)
-			res := f.svc.Callback(context.Background(), url.Values{"state": {state}, "assertion": {tc.assertion}})
-			if res.Kind != ShowErrorPage || res.Status != http.StatusBadGateway || res.Page.Problem != ProblemServerFailed {
+			res := f.svc.Callback(context.Background(), url.Values{"state": {state}, "assertion": {tc.assertion}}, f.cookie)
+			if res.Kind != ShowErrorPage || res.Status != ports.StatusBadGateway || res.Page.Problem != ProblemServerFailed {
 				t.Fatalf("got %+v", res)
 			}
 			if res.Page.RetryURL != retry {
@@ -242,7 +241,7 @@ func TestCallbackRetryURLIsAValidAuthorizeRequest(t *testing.T) {
 	f := newFixture(t)
 	state := f.startLinking(t)
 	f.up.set(routeExchange, status(500, ``))
-	res := f.svc.Callback(context.Background(), callbackQuery(state))
+	res := f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
 	u := parseLocation(t, res.Page.RetryURL)
 	if u.Path != "/oauth/authorize" {
 		t.Fatalf("retry path = %q", u.Path)
@@ -256,7 +255,7 @@ func TestCallbackRandomnessFails(t *testing.T) {
 	f := newFixture(t)
 	state := f.startLinking(t)
 	f.rnd.setFail(true)
-	res := f.svc.Callback(context.Background(), callbackQuery(state))
+	res := f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
 	if res.Kind != ShowErrorPage || res.Page.Problem != ProblemServerFailed || res.Page.RetryURL == "" {
 		t.Fatalf("got %+v", res)
 	}
@@ -282,8 +281,8 @@ func TestCallbackTimeZone(t *testing.T) {
 			f := newFixture(t)
 			state := f.startLinking(t)
 			f.up.set(routeVersion, tc.version)
-			res := f.svc.Callback(context.Background(), callbackQuery(state))
-			if res.Kind != Redirect || res.Status != http.StatusFound {
+			res := f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
+			if res.Kind != Redirect || res.Status != ports.StatusFound {
 				t.Fatalf("a version failure must not fail the linking: %+v", res)
 			}
 			code, err := f.keys.set.Sealer.OpenCode(parseLocation(t, res.Location).Query().Get("code"), f.clock.Now())
@@ -308,8 +307,8 @@ func TestCallbackOriginDeniedSinceLinking(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.up.reset()
-	res := svc.Callback(context.Background(), callbackQuery(state))
-	if res.Page.Problem != ProblemExpired || res.Status != http.StatusBadRequest {
+	res := svc.Callback(context.Background(), callbackQuery(state), f.cookie)
+	if res.Page.Problem != ProblemExpired || res.Status != ports.StatusBadRequest {
 		t.Fatalf("got %+v", res)
 	}
 	if n := len(f.up.recorded()); n != 0 {
@@ -330,7 +329,7 @@ func TestCallbackRedirectIndexOutsideProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := svc.Callback(context.Background(), callbackQuery(state))
+	res := svc.Callback(context.Background(), callbackQuery(state), f.cookie)
 	if res.Page.Problem != ProblemExpired || res.Kind != ShowErrorPage {
 		t.Fatalf("got %+v", res)
 	}

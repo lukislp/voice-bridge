@@ -59,6 +59,7 @@ var english = texts{
 		linking.ProblemExpired:      "This link request has expired. Please start linking again from your voice assistant's app.",
 		linking.ProblemServerFailed: "Your server did not complete the linking.",
 		linking.ProblemUnavailable:  "Linking is not available right now. Please try again later.",
+		linking.ProblemOtherBrowser: "This page was opened in another browser than the one that started the linking. Please start again from your voice assistant's app on this device.",
 	},
 	addresses: map[core.AddressReason]string{
 		core.AddressEmpty:        "Please enter the address of your server.",
@@ -92,6 +93,7 @@ var german = texts{
 		linking.ProblemExpired:      "Diese Anfrage ist abgelaufen. Bitte starte die Verknüpfung erneut in der App deines Sprachassistenten.",
 		linking.ProblemServerFailed: "Dein Server hat die Verknüpfung nicht abgeschlossen.",
 		linking.ProblemUnavailable:  "Die Verknüpfung ist gerade nicht möglich. Bitte versuche es später erneut.",
+		linking.ProblemOtherBrowser: "Diese Seite wurde in einem anderen Browser geöffnet als dem, in dem die Verknüpfung begonnen hat. Bitte starte sie erneut in der App deines Sprachassistenten auf diesem Gerät.",
 	},
 	addresses: map[core.AddressReason]string{
 		core.AddressEmpty:        "Bitte gib die Adresse deines Servers ein.",

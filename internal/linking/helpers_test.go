@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -288,6 +287,8 @@ type fixture struct {
 	up      *fakeUpstream
 	clock   *fixedClock
 	rnd     *countingRandom
+	// cookie is the browser binding cookie of the last startLinking.
+	cookie string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -344,9 +345,13 @@ func parseLocation(t *testing.T, loc string) *url.URL {
 func (f *fixture) startLinking(t *testing.T) string {
 	t.Helper()
 	res := f.svc.Submit(context.Background(), submitForm(testAddress))
-	if res.Kind != Redirect || res.Status != http.StatusSeeOther {
+	if res.Kind != Redirect || res.Status != ports.StatusSeeOther {
 		t.Fatalf("submit: %+v", res)
 	}
+	if res.SetBindCookie == "" {
+		t.Fatal("submit set no browser binding cookie")
+	}
+	f.cookie = res.SetBindCookie
 	return parseLocation(t, res.Location).Query().Get("state")
 }
 
@@ -358,8 +363,9 @@ func callbackQuery(state string) url.Values {
 // issueCode runs the linking up to the authorization code.
 func (f *fixture) issueCode(t *testing.T) string {
 	t.Helper()
-	res := f.svc.Callback(context.Background(), callbackQuery(f.startLinking(t)))
-	if res.Kind != Redirect || res.Status != http.StatusFound {
+	state := f.startLinking(t)
+	res := f.svc.Callback(context.Background(), callbackQuery(state), f.cookie)
+	if res.Kind != Redirect || res.Status != ports.StatusFound {
 		t.Fatalf("callback: %+v", res)
 	}
 	code := parseLocation(t, res.Location).Query().Get("code")
@@ -386,7 +392,7 @@ func refreshForm(tok string) url.Values {
 func (f *fixture) issueTokens(t *testing.T) TokenBody {
 	t.Helper()
 	res := f.svc.Token(context.Background(), basicRequest(codeForm(f.issueCode(t))))
-	if res.Status != http.StatusOK {
+	if res.Status != ports.StatusOK {
 		t.Fatalf("token: %+v", res)
 	}
 	return res.Body

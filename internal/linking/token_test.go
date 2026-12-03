@@ -2,7 +2,6 @@ package linking
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -50,7 +49,7 @@ func TestTokenClientAuthentication(t *testing.T) {
 			f := codeForm(c)
 			f.Set("client_secret", testSecret)
 			return basicRequest(f)
-		}, 401, "invalid_client", true},
+		}, 400, "invalid_request", false},
 		{"form secret without basic", func(c string) TokenRequest {
 			f := codeForm(c)
 			f.Set("client_id", testClientID)
@@ -216,12 +215,12 @@ func TestTokenKeysUnavailable(t *testing.T) {
 				f.keys.set = keySet(t, f.profile, true, true, true)
 			}()
 			res := f.svc.Token(context.Background(), basicRequest(codeForm(code)))
-			wantError(t, res, 503, "temporarily_unavailable")
+			wantError(t, res, 503, "server_error")
 			if res.Body.Error == "invalid_grant" {
 				t.Fatal("unavailable keys must never end a link")
 			}
 			res = f.svc.Token(context.Background(), basicRequest(refreshForm("whatever")))
-			wantError(t, res, 503, "temporarily_unavailable")
+			wantError(t, res, 503, "server_error")
 		})
 	}
 }
@@ -311,7 +310,7 @@ func TestTokenRefreshCallsTheServerWithTheKey(t *testing.T) {
 	if whoami == nil || versions != 1 {
 		t.Fatalf("calls = %+v", f.up.recorded())
 	}
-	if whoami.Method != http.MethodGet || whoami.APIKeyHeader != "X-Api-Key" || whoami.APIKey != testAPIKey ||
+	if whoami.Method != ports.MethodGet || whoami.APIKeyHeader != "X-Api-Key" || whoami.APIKey != testAPIKey ||
 		whoami.Origin.String() != testOrigin || whoami.Timeout != 2500*time.Millisecond {
 		t.Errorf("whoami call = %+v", *whoami)
 	}

@@ -3,7 +3,6 @@ package linking
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -142,7 +141,7 @@ func TestSubmitRefusedAddresses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			res := f.svc.Submit(context.Background(), submitForm(tc.address))
-			if res.Kind != ShowAddressPage || res.Status != http.StatusBadRequest {
+			if res.Kind != ShowAddressPage || res.Status != ports.StatusBadRequest {
 				t.Fatalf("got %+v", res)
 			}
 			if res.Page.Problem != ProblemAddress || res.Page.AddressReason != tc.want {
@@ -198,7 +197,7 @@ func TestSubmitKeysUnavailable(t *testing.T) {
 	f := newFixture(t)
 	f.keys.setErr(ports.ErrKeysUnavailable)
 	res := f.svc.Submit(context.Background(), submitForm(testAddress))
-	if res.Kind != ShowErrorPage || res.Status != http.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
+	if res.Kind != ShowErrorPage || res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
 	if n := len(f.up.recorded()); n != 0 {
@@ -208,7 +207,7 @@ func TestSubmitKeysUnavailable(t *testing.T) {
 	f = newFixture(t)
 	f.keys.set = keySet(t, f.profile, false, true, true)
 	res = f.svc.Submit(context.Background(), submitForm(testAddress))
-	if res.Status != http.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
+	if res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
 }
@@ -217,7 +216,7 @@ func TestSubmitRandomnessFails(t *testing.T) {
 	f := newFixture(t)
 	f.rnd.setFail(true)
 	res := f.svc.Submit(context.Background(), submitForm(testAddress))
-	if res.Status != http.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
+	if res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
 }
@@ -250,7 +249,7 @@ func TestSubmitProbeOutcomes(t *testing.T) {
 				f.up.set(k, r)
 			}
 			res := f.svc.Submit(context.Background(), submitForm(testAddress))
-			if res.Kind != ShowAddressPage || res.Status != http.StatusBadGateway {
+			if res.Kind != ShowAddressPage || res.Status != ports.StatusBadGateway {
 				t.Fatalf("got %+v", res)
 			}
 			if res.Page.Problem != tc.wantProb || res.Page.AddressReason != tc.wantReason {
@@ -269,7 +268,7 @@ func TestSubmitProbeOutcomes(t *testing.T) {
 func TestSubmitSuccess(t *testing.T) {
 	f := newFixture(t)
 	res := f.svc.Submit(context.Background(), submitForm("  Study.MyServer.org. "))
-	if res.Kind != Redirect || res.Status != http.StatusSeeOther {
+	if res.Kind != Redirect || res.Status != ports.StatusSeeOther {
 		t.Fatalf("got %+v", res)
 	}
 	if !strings.HasPrefix(res.Location, testOrigin+"/connect/client/"+testServerID+"?") {
@@ -304,7 +303,7 @@ func TestSubmitSuccess(t *testing.T) {
 		t.Fatalf("probe calls = %+v", calls)
 	}
 	for _, c := range calls {
-		if c.Method != http.MethodGet || c.Origin.String() != testOrigin || c.APIKey != "" ||
+		if c.Method != ports.MethodGet || c.Origin.String() != testOrigin || c.APIKey != "" ||
 			c.MaxResponseBytes != maxProbeBytes || c.Timeout != 3*time.Second {
 			t.Errorf("probe call = %+v", c)
 		}

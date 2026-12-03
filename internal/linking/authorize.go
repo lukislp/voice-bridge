@@ -3,7 +3,6 @@ package linking
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 
 	"github.com/lukislp/voice-bridge/internal/core"
@@ -35,7 +34,7 @@ var singleValued = []string{paramResponseType, paramClientID, paramRedirectURI, 
 func (s *Service) checkParams(q url.Values) (AuthParams, int, *Result) {
 	for _, k := range singleValued {
 		if len(q[k]) > 1 {
-			r := s.errorPage(http.StatusBadRequest, ProblemBadRequest)
+			r := s.errorPage(ports.StatusBadRequest, ProblemBadRequest)
 			return AuthParams{}, 0, &r
 		}
 	}
@@ -44,12 +43,12 @@ func (s *Service) checkParams(q url.Values) (AuthParams, int, *Result) {
 		State: q.Get(paramState), CodeChallenge: q.Get(paramChallenge), CodeChallengeMethod: q.Get(paramMethod),
 	}
 	if !s.cfg.Profile.ClientIDMatches(p.ClientID) {
-		r := s.errorPage(http.StatusBadRequest, ProblemBadRequest)
+		r := s.errorPage(ports.StatusBadRequest, ProblemBadRequest)
 		return AuthParams{}, 0, &r
 	}
 	ri, ok := s.cfg.Profile.RedirectIndex(p.RedirectURI)
 	if !ok {
-		r := s.errorPage(http.StatusBadRequest, ProblemBadRequest)
+		r := s.errorPage(ports.StatusBadRequest, ProblemBadRequest)
 		return AuthParams{}, 0, &r
 	}
 	state := p.State
@@ -58,10 +57,10 @@ func (s *Service) checkParams(q url.Values) (AuthParams, int, *Result) {
 	}
 	switch {
 	case p.ResponseType != responseTypeCode:
-		r := redirect(http.StatusFound, assistantRedirect(p.RedirectURI, url.Values{"error": {errUnsupportedResp}}, state))
+		r := redirect(ports.StatusFound, assistantRedirect(p.RedirectURI, url.Values{"error": {errUnsupportedResp}}, state))
 		return AuthParams{}, 0, &r
 	case state == "", p.CodeChallengeMethod != core.PKCEMethodS256, !core.ValidChallenge(p.CodeChallenge):
-		r := redirect(http.StatusFound, assistantRedirect(p.RedirectURI, url.Values{"error": {errInvalidRequest}}, state))
+		r := redirect(ports.StatusFound, assistantRedirect(p.RedirectURI, url.Values{"error": {errInvalidRequest}}, state))
 		return AuthParams{}, 0, &r
 	}
 	return p, ri, nil
@@ -95,7 +94,7 @@ func (s *Service) Authorize(q url.Values) Result {
 	if bad != nil {
 		return *bad
 	}
-	return Result{Kind: ShowAddressPage, Status: http.StatusOK, Page: Page{DisplayName: s.cfg.Profile.DisplayName, Params: p}}
+	return Result{Kind: ShowAddressPage, Status: ports.StatusOK, Page: Page{DisplayName: s.cfg.Profile.DisplayName, Params: p}}
 }
 
 // Submit answers POST /oauth/authorize (ADR 0001, section 6, steps 3 and 4): it re-validates
@@ -118,25 +117,29 @@ func (s *Service) Submit(ctx context.Context, form url.Values) Result {
 		if errors.As(err, &ae) {
 			reason = ae.Reason
 		}
-		return again(http.StatusBadRequest, ProblemAddress, reason)
+		return again(ports.StatusBadRequest, ProblemAddress, reason)
 	}
 	page.Address = origin.String()
 	keys, err := s.cfg.Keys.KeySet(ctx)
 	if err != nil || !keys.Sealer.CanLink() {
-		return s.errorPage(http.StatusServiceUnavailable, ProblemUnavailable)
+		return s.errorPage(ports.StatusServiceUnavailable, ProblemUnavailable)
 	}
 	if problem, reason := s.probe(ctx, origin); problem != ProblemNone {
-		return again(http.StatusBadGateway, problem, reason)
+		return again(ports.StatusBadGateway, problem, reason)
 	}
 	now := s.cfg.Clock.Now()
-	token, st, err := keys.Sealer.SealLinkState(core.LinkState{AssistantState: p.State, RedirectIndex: ri,
-		CodeChallenge: p.CodeChallenge, Origin: origin}, now, s.cfg.Random)
+	cookie, binding, err := core.NewBrowserBinding(s.cfg.Random)
 	if err != nil {
-		return s.errorPage(http.StatusServiceUnavailable, ProblemUnavailable)
+		return s.errorPage(ports.StatusServiceUnavailable, ProblemUnavailable)
+	}
+	token, st, err := keys.Sealer.SealLinkState(core.LinkState{AssistantState: p.State, RedirectIndex: ri,
+		CodeChallenge: p.CodeChallenge, Origin: origin, BrowserBinding: binding}, now, s.cfg.Random)
+	if err != nil {
+		return s.errorPage(ports.StatusServiceUnavailable, ProblemUnavailable)
 	}
 	verifier, err := keys.Sealer.ServerVerifier(st)
 	if err != nil {
-		return s.errorPage(http.StatusServiceUnavailable, ProblemUnavailable)
+		return s.errorPage(ports.StatusServiceUnavailable, ProblemUnavailable)
 	}
 	q := url.Values{
 		paramRedirectURI: {s.cfg.Profile.CallbackURL()},
@@ -144,29 +147,31 @@ func (s *Service) Submit(ctx context.Context, form url.Values) Result {
 		paramChallenge:   {core.S256(verifier)},
 		paramMethod:      {core.PKCEMethodS256},
 	}
-	return redirect(http.StatusSeeOther, origin.String()+s.cfg.Profile.ServerPath(core.PathConnect)+"?"+q.Encode())
+	r := redirect(ports.StatusSeeOther, origin.String()+s.cfg.Profile.ServerPath(core.PathConnect)+"?"+q.Encode())
+	r.SetBindCookie = cookie
+	return r
 }
 
 // probe checks that a server of the contract answers and that its built-in client is
 // enabled (ADR 0001, section 6, step 3).
 func (s *Service) probe(ctx context.Context, origin core.Origin) (Problem, core.AddressReason) {
 	timeout := core.Duration(s.cfg.Profile.Timeouts.ServerCallMS)
-	reply, err := s.cfg.Upstream.Call(ctx, ports.ServerCall{Method: http.MethodGet, Origin: origin,
+	reply, err := s.cfg.Upstream.Call(ctx, ports.ServerCall{Method: ports.MethodGet, Origin: origin,
 		Path: s.cfg.Profile.ServerPath(core.PathVersion), MaxResponseBytes: maxProbeBytes, Timeout: timeout})
 	if err != nil {
 		return unreachable(err)
 	}
-	if _, perr := core.ParseVersionReply(reply.Body); reply.Status != http.StatusOK || perr != nil {
+	if _, perr := core.ParseVersionReply(reply.Body); reply.Status != ports.StatusOK || perr != nil {
 		return ProblemNotAServer, ""
 	}
-	reply, err = s.cfg.Upstream.Call(ctx, ports.ServerCall{Method: http.MethodGet, Origin: origin,
+	reply, err = s.cfg.Upstream.Call(ctx, ports.ServerCall{Method: ports.MethodGet, Origin: origin,
 		Path: s.cfg.Profile.ServerPath(core.PathClientInfo), MaxResponseBytes: maxProbeBytes, Timeout: timeout})
 	switch {
 	case err != nil:
 		return unreachable(err)
-	case reply.Status == http.StatusOK:
+	case reply.Status == ports.StatusOK:
 		return ProblemNone, ""
-	case reply.Status == http.StatusNotFound, reply.Status == http.StatusForbidden, reply.Status == http.StatusUnauthorized:
+	case reply.Status == ports.StatusNotFound, reply.Status == ports.StatusForbidden, reply.Status == ports.StatusUnauthorized:
 		return ProblemDisabled, ""
 	}
 	return ProblemNotAServer, ""

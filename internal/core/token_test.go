@@ -64,7 +64,7 @@ func TestTokenExpiry(t *testing.T) {
 		{"code", func() (string, error) { return s.SealCode(link, testChallenge, 0, epoch, &counter{}) },
 			func(tok string, now time.Time) error { _, err := s.OpenCode(tok, now); return err }, CodeLifetime, TypeCode},
 		{"state", func() (string, error) {
-			tok, _, err := s.SealLinkState(LinkState{AssistantState: "abc", CodeChallenge: testChallenge, Origin: link.Origin}, epoch, &counter{})
+			tok, _, err := s.SealLinkState(LinkState{AssistantState: "abc", CodeChallenge: testChallenge, Origin: link.Origin, BrowserBinding: testBinding}, epoch, &counter{})
 			return tok, err
 		}, func(tok string, now time.Time) error { _, err := s.OpenLinkState(tok, now); return err }, LinkStateLifetime, TypeLinkState},
 	}
@@ -239,10 +239,13 @@ func TestTokenPayloadIsStrict(t *testing.T) {
 			t.Errorf("%s: %v, want ErrTokenInvalid", name, err)
 		}
 	}
+	bbB64 := encodeB64(testBinding[:])
 	badState := map[string]string{
-		"short nonce": fmt.Sprintf(`{"as":"x","ri":0,"cc":"%s","o":"https://a.example.org","n":"AAAA","exp":%d}`, testChallenge, exp),
-		"bad index":   fmt.Sprintf(`{"as":"x","ri":99,"cc":"%s","o":"https://a.example.org","n":"AAAAAAAAAAAAAAAAAAAAAA","exp":%d}`, testChallenge, exp),
-		"bad origin":  fmt.Sprintf(`{"as":"x","ri":0,"cc":"%s","o":"http://a.example.org","n":"AAAAAAAAAAAAAAAAAAAAAA","exp":%d}`, testChallenge, exp),
+		"short binding": fmt.Sprintf(`{"as":"x","ri":0,"cc":"%s","o":"https://a.example.org","bb":"AAAA","n":"AAAAAAAAAAAAAAAAAAAAAA","exp":%d}`, testChallenge, exp),
+		"no binding":    fmt.Sprintf(`{"as":"x","ri":0,"cc":"%s","o":"https://a.example.org","n":"AAAAAAAAAAAAAAAAAAAAAA","exp":%d}`, testChallenge, exp),
+		"short nonce":   fmt.Sprintf(`{"as":"x","ri":0,"cc":"%s","o":"https://a.example.org","bb":"%s","n":"AAAA","exp":%d}`, testChallenge, bbB64, exp),
+		"bad index":     fmt.Sprintf(`{"as":"x","ri":99,"cc":"%s","o":"https://a.example.org","bb":"%s","n":"AAAAAAAAAAAAAAAAAAAAAA","exp":%d}`, testChallenge, bbB64, exp),
+		"bad origin":    fmt.Sprintf(`{"as":"x","ri":0,"cc":"%s","o":"http://a.example.org","bb":"%s","n":"AAAAAAAAAAAAAAAAAAAAAA","exp":%d}`, testChallenge, bbB64, exp),
 	}
 	for name, p := range badState {
 		if _, err := s.OpenLinkState(sealRaw(t, s, TypeLinkState, "l1", p), epoch); !errors.Is(err, ErrTokenInvalid) {
@@ -289,7 +292,8 @@ func TestSealRefusesBadContent(t *testing.T) {
 		{AssistantState: "a b", CodeChallenge: testChallenge, Origin: good.Origin},
 		{AssistantState: "s", CodeChallenge: "x", Origin: good.Origin},
 		{AssistantState: "s", CodeChallenge: testChallenge},
-		{AssistantState: "s", CodeChallenge: testChallenge, Origin: good.Origin, RedirectIndex: -1},
+		{AssistantState: "s", CodeChallenge: testChallenge, Origin: good.Origin, RedirectIndex: -1, BrowserBinding: testBinding},
+		{AssistantState: "s", CodeChallenge: testChallenge, Origin: good.Origin},
 	} {
 		if _, _, err := s.SealLinkState(st, epoch, &counter{}); !errors.Is(err, ErrBadTokenContent) {
 			t.Errorf("state %+v: %v", st.AssistantState, err)
@@ -298,7 +302,7 @@ func TestSealRefusesBadContent(t *testing.T) {
 	if _, err := s.SealGrant(TypeAccess, good, epoch, failingReader{}); !errors.Is(err, ErrNoRandomness) {
 		t.Errorf("failing randomness: %v", err)
 	}
-	if _, _, err := s.SealLinkState(LinkState{AssistantState: "s", CodeChallenge: testChallenge, Origin: good.Origin}, epoch, failingReader{}); !errors.Is(err, ErrNoRandomness) {
+	if _, _, err := s.SealLinkState(LinkState{AssistantState: "s", CodeChallenge: testChallenge, Origin: good.Origin, BrowserBinding: testBinding}, epoch, failingReader{}); !errors.Is(err, ErrNoRandomness) {
 		t.Errorf("failing randomness for the state: %v", err)
 	}
 }
@@ -358,7 +362,7 @@ func TestSealUsesTheCurrentKID(t *testing.T) {
 
 func TestLinkStateAndServerVerifier(t *testing.T) {
 	s := testSealer(t)
-	in := LinkState{AssistantState: "alexa-state", RedirectIndex: 2, CodeChallenge: testChallenge, Origin: mustOrigin(t, "https://srv.example.org")}
+	in := LinkState{AssistantState: "alexa-state", RedirectIndex: 2, CodeChallenge: testChallenge, Origin: mustOrigin(t, "https://srv.example.org"), BrowserBinding: testBinding}
 	tok, sealed, err := s.SealLinkState(in, epoch, &counter{})
 	if err != nil {
 		t.Fatal(err)
@@ -419,8 +423,8 @@ func TestLinkPrintsNoSecrets(t *testing.T) {
 	if _, err := json.Marshal(l); err == nil {
 		t.Error("a Link has a JSON form")
 	}
-	if l.LogValue().String() != l.String() || l.GoString() != l.String() {
-		t.Error("LogValue/GoString")
+	if l.GoString() != l.String() {
+		t.Error("GoString")
 	}
 }
 
@@ -451,7 +455,7 @@ func TestVectors(t *testing.T) {
 	s := sealerFor(t, testInstance, map[string][]byte{"20261201-1": key(1)}, map[string][]byte{"20261201-1": key(2)})
 	link := testLink(t)
 	rnd := &counter{}
-	state, st, err := s.SealLinkState(LinkState{AssistantState: "alexa-state", RedirectIndex: 1, CodeChallenge: testChallenge, Origin: link.Origin}, epoch, rnd)
+	state, st, err := s.SealLinkState(LinkState{AssistantState: "alexa-state", RedirectIndex: 1, CodeChallenge: testChallenge, Origin: link.Origin, BrowserBinding: testBinding}, epoch, rnd)
 	if err != nil {
 		t.Fatal(err)
 	}

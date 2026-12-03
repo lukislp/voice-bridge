@@ -79,6 +79,9 @@ const (
 	ProblemServerFailed Problem = "server_failed"
 	// ProblemUnavailable: the bridge cannot serve right now (keys).
 	ProblemUnavailable Problem = "unavailable"
+	// ProblemOtherBrowser: the callback came without the binding cookie of the browser that
+	// started linking, or with another one. Linking must start again on this device.
+	ProblemOtherBrowser Problem = "other_browser"
 )
 
 // AuthParams are the assistant's authorize parameters, carried as hidden fields.
@@ -112,6 +115,10 @@ type Result struct {
 	Status   int
 	Location string
 	Page     Page
+	// SetBindCookie, when set, is the value of the browser binding cookie to set.
+	SetBindCookie string
+	// ClearBindCookie asks to delete the browser binding cookie.
+	ClearBindCookie bool
 }
 
 func (s *Service) errorPage(status int, p Problem) Result {

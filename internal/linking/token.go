@@ -3,7 +3,6 @@ package linking
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"sync"
 	"time"
@@ -24,7 +23,6 @@ const (
 	errInvalidGrant      = "invalid_grant"
 	errUnsupportedGrant  = "unsupported_grant_type"
 	errServer            = "server_error"
-	errTemporarily       = "temporarily_unavailable"
 	tokenTypeBearer      = "bearer"
 	accessExpiresSeconds = 3600
 )
@@ -67,12 +65,12 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) TokenResult {
 	defer cancel()
 	for _, v := range req.Form {
 		if len(v) > 1 {
-			return tokenError(http.StatusBadRequest, errInvalidRequest)
+			return tokenError(ports.StatusBadRequest, errInvalidRequest)
 		}
 	}
 	keys, err := s.cfg.Keys.KeySet(ctx)
 	if err != nil || !keys.Sealer.CanGrant() || keys.ClientSecrets == nil {
-		return tokenError(http.StatusServiceUnavailable, errTemporarily)
+		return tokenError(ports.StatusServiceUnavailable, errServer)
 	}
 	if r, ok := s.authenticateClient(req, keys.ClientSecrets); !ok {
 		return r
@@ -83,9 +81,9 @@ func (s *Service) Token(ctx context.Context, req TokenRequest) TokenResult {
 	case grantRefresh:
 		return s.refresh(ctx, req.Form, keys.Sealer)
 	case "":
-		return tokenError(http.StatusBadRequest, errInvalidRequest)
+		return tokenError(ports.StatusBadRequest, errInvalidRequest)
 	}
-	return tokenError(http.StatusBadRequest, errUnsupportedGrant)
+	return tokenError(ports.StatusBadRequest, errUnsupportedGrant)
 }
 
 // authenticateClient checks the client credentials by the profile's method.
@@ -93,22 +91,26 @@ func (s *Service) authenticateClient(req TokenRequest, secrets *core.ClientSecre
 	id, secret := req.Form.Get(paramClientID), req.Form.Get(paramClientSecret)
 	basic := s.cfg.Profile.Alexa.ClientAuth == core.ClientAuthBasic
 	if basic {
-		if !req.Basic || secret != "" {
-			r := tokenError(http.StatusUnauthorized, errInvalidClient)
+		if req.Basic && secret != "" {
+			// Two client authentication methods at once (RFC 6749, section 2.3).
+			return tokenError(ports.StatusBadRequest, errInvalidRequest), false
+		}
+		if !req.Basic {
+			r := tokenError(ports.StatusUnauthorized, errInvalidClient)
 			r.BasicChallenge = true
 			return r, false
 		}
 		if id != "" && id != req.BasicUser {
-			return tokenError(http.StatusBadRequest, errInvalidRequest), false
+			return tokenError(ports.StatusBadRequest, errInvalidRequest), false
 		}
 		id, secret = req.BasicUser, req.BasicSecret
 	} else if req.Basic {
-		return tokenError(http.StatusBadRequest, errInvalidRequest), false
+		return tokenError(ports.StatusBadRequest, errInvalidRequest), false
 	}
 	idOK := s.cfg.Profile.ClientIDMatches(id)
 	secretOK := secrets.Verify(secret) // always runs, so a wrong id costs the same time
 	if !idOK || !secretOK {
-		r := tokenError(http.StatusUnauthorized, errInvalidClient)
+		r := tokenError(ports.StatusUnauthorized, errInvalidClient)
 		r.BasicChallenge = basic
 		return r, false
 	}
@@ -119,16 +121,16 @@ func (s *Service) authenticateClient(req TokenRequest, secrets *core.ClientSecre
 // or has expired ends the link; a missing ring is the bridge's own failure.
 func grantFailure(err error) TokenResult {
 	if errors.Is(err, core.ErrWrongPurpose) {
-		return tokenError(http.StatusInternalServerError, errServer)
+		return tokenError(ports.StatusInternalServerError, errServer)
 	}
-	return tokenError(http.StatusBadRequest, errInvalidGrant)
+	return tokenError(ports.StatusBadRequest, errInvalidGrant)
 }
 
 // redeemCode handles grant_type=authorization_code: no network call.
 func (s *Service) redeemCode(form url.Values, sealer *core.Sealer) TokenResult {
 	code, redirectURI, verifier := form.Get(paramCode), form.Get(paramRedirectURI), form.Get(paramCodeVerifier)
 	if code == "" || redirectURI == "" || verifier == "" {
-		return tokenError(http.StatusBadRequest, errInvalidRequest)
+		return tokenError(ports.StatusBadRequest, errInvalidRequest)
 	}
 	now := s.cfg.Clock.Now()
 	c, err := sealer.OpenCode(code, now)
@@ -137,10 +139,10 @@ func (s *Service) redeemCode(form url.Values, sealer *core.Sealer) TokenResult {
 	}
 	want, ok := s.cfg.Profile.RedirectURI(c.RedirectIndex)
 	if !ok || want != redirectURI || !core.VerifyS256(verifier, c.CodeChallenge) {
-		return tokenError(http.StatusBadRequest, errInvalidGrant)
+		return tokenError(ports.StatusBadRequest, errInvalidGrant)
 	}
 	if s.cfg.Profile.AddressPolicy().Check(c.Link.Origin) != nil {
-		return tokenError(http.StatusBadRequest, errInvalidGrant)
+		return tokenError(ports.StatusBadRequest, errInvalidGrant)
 	}
 	return s.issue(sealer, c.Link, now)
 }
@@ -149,7 +151,7 @@ func (s *Service) redeemCode(form url.Values, sealer *core.Sealer) TokenResult {
 func (s *Service) refresh(ctx context.Context, form url.Values, sealer *core.Sealer) TokenResult {
 	tok := form.Get(paramRefreshToken)
 	if tok == "" {
-		return tokenError(http.StatusBadRequest, errInvalidRequest)
+		return tokenError(ports.StatusBadRequest, errInvalidRequest)
 	}
 	now := s.cfg.Clock.Now()
 	g, err := sealer.OpenGrant(core.TypeRefresh, tok, now)
@@ -157,7 +159,7 @@ func (s *Service) refresh(ctx context.Context, form url.Values, sealer *core.Sea
 		return grantFailure(err)
 	}
 	if s.cfg.Profile.AddressPolicy().Check(g.Link.Origin) != nil {
-		return tokenError(http.StatusBadRequest, errInvalidGrant)
+		return tokenError(ports.StatusBadRequest, errInvalidGrant)
 	}
 	budget, cancel := context.WithTimeout(ctx, core.Duration(s.cfg.Profile.Timeouts.RefreshBudgetMS))
 	defer cancel()
@@ -173,17 +175,17 @@ func (s *Service) refresh(ctx context.Context, form url.Values, sealer *core.Sea
 		defer wg.Done()
 		timeZone = s.serverTimeZone(budget, g.Link.Origin, timeout)
 	}()
-	who, whoErr = s.cfg.Upstream.Call(budget, ports.ServerCall{Method: http.MethodGet, Origin: g.Link.Origin,
+	who, whoErr = s.cfg.Upstream.Call(budget, ports.ServerCall{Method: ports.MethodGet, Origin: g.Link.Origin,
 		Path: s.cfg.Profile.ServerPath(core.PathWhoAmI), APIKeyHeader: s.cfg.Profile.Server.APIKeyHeader,
 		APIKey: g.Link.APIKey, MaxResponseBytes: maxProbeBytes, Timeout: timeout})
 	wg.Wait()
 	link := g.Link
 	if whoErr == nil {
 		switch {
-		case who.Status == http.StatusUnauthorized, who.Status == http.StatusForbidden:
+		case who.Status == ports.StatusUnauthorized, who.Status == ports.StatusForbidden:
 			// The user revoked the key: the link ends.
-			return tokenError(http.StatusBadRequest, errInvalidGrant)
-		case who.Status == http.StatusOK && timeZone != "":
+			return tokenError(ports.StatusBadRequest, errInvalidGrant)
+		case who.Status == ports.StatusOK && timeZone != "":
 			link.TimeZone = timeZone
 		}
 	}
@@ -196,12 +198,12 @@ func (s *Service) refresh(ctx context.Context, form url.Values, sealer *core.Sea
 func (s *Service) issue(sealer *core.Sealer, link core.Link, now time.Time) TokenResult {
 	access, err := sealer.SealGrant(core.TypeAccess, link, now, s.cfg.Random)
 	if err != nil {
-		return tokenError(http.StatusInternalServerError, errServer)
+		return tokenError(ports.StatusInternalServerError, errServer)
 	}
 	refresh, err := sealer.SealGrant(core.TypeRefresh, link, now, s.cfg.Random)
 	if err != nil {
-		return tokenError(http.StatusInternalServerError, errServer)
+		return tokenError(ports.StatusInternalServerError, errServer)
 	}
-	return TokenResult{Status: http.StatusOK, Body: TokenBody{AccessToken: access, TokenType: tokenTypeBearer,
+	return TokenResult{Status: ports.StatusOK, Body: TokenBody{AccessToken: access, TokenType: tokenTypeBearer,
 		ExpiresIn: accessExpiresSeconds, RefreshToken: refresh}}
 }

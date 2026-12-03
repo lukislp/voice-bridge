@@ -14,6 +14,7 @@ import (
 
 	"github.com/lukislp/voice-bridge/internal/core"
 	"github.com/lukislp/voice-bridge/internal/linking"
+	"github.com/lukislp/voice-bridge/internal/ports"
 )
 
 // fakeLinking returns canned results and records what it was called with.
@@ -27,7 +28,12 @@ type fakeLinking struct {
 	gotSubmit    url.Values
 	gotCallback  url.Values
 	gotToken     linking.TokenRequest
+	gotCookie    string
 	calls        int
+
+	// refuseRedirect makes ValidRedirect refuse every target.
+	refuseRedirect bool
+	gotRedirect    string
 }
 
 func (f *fakeLinking) Authorize(q url.Values) linking.Result {
@@ -42,9 +48,10 @@ func (f *fakeLinking) Submit(_ context.Context, form url.Values) linking.Result 
 	return f.submit
 }
 
-func (f *fakeLinking) Callback(_ context.Context, q url.Values) linking.Result {
+func (f *fakeLinking) Callback(_ context.Context, q url.Values, bindCookie string) linking.Result {
 	f.calls++
 	f.gotCallback = q
+	f.gotCookie = bindCookie
 	return f.callback
 }
 
@@ -52,6 +59,11 @@ func (f *fakeLinking) Token(_ context.Context, req linking.TokenRequest) linking
 	f.calls++
 	f.gotToken = req
 	return f.token
+}
+
+func (f *fakeLinking) ValidRedirect(loc string) bool {
+	f.gotRedirect = loc
+	return !f.refuseRedirect
 }
 
 const formType = "application/x-www-form-urlencoded"
@@ -755,5 +767,81 @@ func TestTokenPrefersTheEdgeCredentialHeader(t *testing.T) {
 		map[string]string{ClientAuthorizationHeader: "Bearer x"})
 	if f.gotToken.Basic {
 		t.Errorf("a non-Basic edge header was read as credentials: %+v", f.gotToken)
+	}
+}
+
+func TestBindCookieIsSetWithTheExactAttributes(t *testing.T) {
+	f := &fakeLinking{submit: linking.Result{Kind: linking.Redirect, Status: http.StatusSeeOther,
+		Location: "https://study.example.org/connect/client/x?state=s", SetBindCookie: "abc"}}
+	rec := do(t, New(f), http.MethodPost, PathAuthorize, formType, strings.NewReader("address=x"), nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status %d", rec.Code)
+	}
+	got := rec.Header().Values("Set-Cookie")
+	want := "__Host-vb_bind=abc; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax"
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("Set-Cookie = %q, want %q", got, want)
+	}
+	if strings.Contains(got[0], "Domain") {
+		t.Error("a __Host- cookie must not carry a Domain")
+	}
+}
+
+func TestBindCookieIsReadAndCleared(t *testing.T) {
+	f := &fakeLinking{callback: linking.Result{Kind: linking.Redirect, Status: http.StatusFound,
+		Location: "https://layla.amazon.com/x?code=c", ClearBindCookie: true}}
+	rec := do(t, New(f), http.MethodGet, PathCallback+"?state=s", "", nil,
+		map[string]string{"Cookie": "other=1; " + BindCookieName + "=the-value"})
+	if f.gotCookie != "the-value" {
+		t.Errorf("cookie passed on = %q", f.gotCookie)
+	}
+	got := rec.Header().Get("Set-Cookie")
+	if !strings.HasPrefix(got, BindCookieName+"=;") || !strings.Contains(got, "Max-Age=0") || !strings.Contains(got, "Path=/") ||
+		!strings.Contains(got, "Secure") {
+		t.Errorf("Set-Cookie = %q, want the cookie deleted", got)
+	}
+	f = &fakeLinking{callback: linking.Result{Kind: linking.ShowErrorPage, Status: http.StatusBadRequest,
+		Page: linking.Page{Problem: linking.ProblemOtherBrowser}}}
+	rec = do(t, New(f), http.MethodGet, PathCallback+"?state=s", "", nil, nil)
+	if f.gotCookie != "" || rec.Code != http.StatusBadRequest || rec.Header().Get("Set-Cookie") != "" {
+		t.Errorf("without a cookie: got %q, status %d", f.gotCookie, rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), template.HTMLEscapeString(english.problems[linking.ProblemOtherBrowser])) {
+		t.Error("the other-browser page does not explain itself")
+	}
+}
+
+func TestRedirectIsCheckedLast(t *testing.T) {
+	f := &fakeLinking{refuseRedirect: true, submit: linking.Result{Kind: linking.Redirect, Status: http.StatusSeeOther,
+		Location: "https://evil.example.org/", SetBindCookie: "abc"}}
+	rec := do(t, New(f), http.MethodPost, PathAuthorize, formType, strings.NewReader("address=x"), nil)
+	if rec.Code != http.StatusInternalServerError || rec.Header().Get("Location") != "" || rec.Header().Get("Set-Cookie") != "" {
+		t.Errorf("refused redirect: status %d, Location %q, Set-Cookie %q", rec.Code, rec.Header().Get("Location"), rec.Header().Get("Set-Cookie"))
+	}
+	if f.gotRedirect != "https://evil.example.org/" {
+		t.Errorf("checked %q", f.gotRedirect)
+	}
+}
+
+// TestPortsHTTPConstantsMatchNetHTTP pins the constants the application layers use instead of
+// net/http.
+func TestPortsHTTPConstantsMatchNetHTTP(t *testing.T) {
+	for got, want := range map[any]any{
+		ports.MethodGet: http.MethodGet, ports.MethodPost: http.MethodPost,
+	} {
+		if got != want {
+			t.Errorf("%v != %v", got, want)
+		}
+	}
+	for got, want := range map[int]int{
+		ports.StatusOK: http.StatusOK, ports.StatusFound: http.StatusFound, ports.StatusSeeOther: http.StatusSeeOther,
+		ports.StatusBadRequest: http.StatusBadRequest, ports.StatusUnauthorized: http.StatusUnauthorized,
+		ports.StatusForbidden: http.StatusForbidden, ports.StatusNotFound: http.StatusNotFound,
+		ports.StatusInternalServerError: http.StatusInternalServerError, ports.StatusBadGateway: http.StatusBadGateway,
+		ports.StatusServiceUnavailable: http.StatusServiceUnavailable,
+	} {
+		if got != want {
+			t.Errorf("%d != %d", got, want)
+		}
 	}
 }

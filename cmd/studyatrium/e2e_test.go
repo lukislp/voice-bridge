@@ -24,6 +24,7 @@ type userServer struct {
 
 	mu         sync.Mutex
 	challenge  string // the code_challenge the bridge sent to the connect page
+	verifier   string // the PKCE verifier the bridge sent with the exchange
 	exchanged  int
 	apiCalls   []ports.ServerCall
 	badRequest []string
@@ -72,6 +73,7 @@ func (s *userServer) Call(_ context.Context, call ports.ServerCall) (ports.Serve
 		}
 		s.mu.Lock()
 		s.exchanged++
+		s.verifier = body.CodeVerifier
 		s.mu.Unlock()
 		return reply(200, `{"userId":42,"apiKey":"`+testAPIKey+`"}`)
 	case "GET /api/auth/whoami":
@@ -299,12 +301,45 @@ func TestEndToEndLinkingAndSkillRequest(t *testing.T) {
 	}
 	state := cq.Get("state")
 	user.setChallenge(cq.Get("code_challenge"))
+	var bind *http.Cookie
+	for _, ck := range resp.Cookies() {
+		if ck.Name == "__Host-vb_bind" {
+			bind = ck
+		}
+	}
+	if bind == nil || !bind.Secure || !bind.HttpOnly || bind.Path != "/" || bind.MaxAge != 600 || bind.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("binding cookie = %+v", bind)
+	}
 
 	// 3. The user signs in on their server; the server sends the browser back with an assertion.
 	cb := url.Values{"state": {state}, "assertion": {testAssertion}}
-	resp, _ = fl.get("/oauth/callback?"+cb.Encode(), false)
+	callback := func(cookie *http.Cookie) *http.Response {
+		req, err := http.NewRequest(http.MethodGet, fl.base+"/oauth/callback?"+cb.Encode(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		r, _ := fl.do(req, false)
+		return r
+	}
+	// The link hijack of review round 1: the connect URL opened in another browser (no
+	// cookie, or that browser's own cookie) is refused before the assertion is exchanged.
+	for _, other := range []*http.Cookie{nil, {Name: bind.Name, Value: strings.Repeat("A", 43)}} { //nolint:gosec // a cookie the test sends, not one it sets
+		if r := callback(other); r.StatusCode != http.StatusBadRequest || r.Header.Get("Location") != "" {
+			t.Fatalf("callback from another browser = %d %q", r.StatusCode, r.Header.Get("Location"))
+		}
+	}
+	if user.exchanged != 0 {
+		t.Fatalf("another browser got the assertion exchanged")
+	}
+	resp = callback(&http.Cookie{Name: bind.Name, Value: bind.Value}) //nolint:gosec // a cookie the test sends, not one it sets
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("callback = %d", resp.StatusCode)
+	}
+	if cleared := resp.Header.Get("Set-Cookie"); !strings.HasPrefix(cleared, "__Host-vb_bind=;") || !strings.Contains(cleared, "Max-Age=0") {
+		t.Errorf("the binding cookie is not cleared: %q", cleared)
 	}
 	back, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil {
@@ -367,7 +402,10 @@ func TestEndToEndLinkingAndSkillRequest(t *testing.T) {
 	// Privacy claim 4 (ADR 0001, section 10.2): nothing the bridge sent to a browser or to the
 	// assistant contains the API key, the assertion or the server's address. The one place
 	// that names the server is the redirect to its connect page (skipped above).
-	secrets := []string{testAPIKey, testAssertion, "study.myserver.org", assistantVerifier}
+	if user.verifier == "" || strings.Contains(connect.String(), user.verifier) {
+		t.Fatalf("server verifier %q missing or in the connect URL", user.verifier)
+	}
+	secrets := []string{testAPIKey, testAssertion, "study.myserver.org", "Study.MyServer.org", assistantVerifier, user.verifier}
 	for _, s := range secrets {
 		for _, b := range fl.tr.bodies {
 			if strings.Contains(b, s) {

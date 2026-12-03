@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -183,7 +182,7 @@ func (b *boundServer) call(ctx context.Context, method, path string, query url.V
 
 // Get implements ports.ServerClient.
 func (b *boundServer) Get(ctx context.Context, path string, query url.Values) (ports.ServerReply, error) {
-	return b.call(ctx, http.MethodGet, path, query, nil)
+	return b.call(ctx, ports.MethodGet, path, query, nil)
 }
 
 // Post implements ports.ServerClient.
@@ -191,5 +190,5 @@ func (b *boundServer) Post(ctx context.Context, path string, jsonBody []byte) (p
 	if len(jsonBody) > maxSkillPostBytes {
 		return ports.ServerReply{}, ErrBodyTooLarge
 	}
-	return b.call(ctx, http.MethodPost, path, nil, jsonBody)
+	return b.call(ctx, ports.MethodPost, path, nil, jsonBody)
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"strings"
 	"time"
 )
@@ -119,9 +118,6 @@ func (l Link) GoString() string { return l.String() }
 // Format prints String for every verb.
 func (l Link) Format(f fmt.State, _ rune) { writeRedacted(f, l.String()) }
 
-// LogValue returns the description for log/slog.
-func (l Link) LogValue() slog.Value { return slog.StringValue(l.String()) }
-
 // MarshalJSON refuses: a Link leaves the bridge only sealed.
 func (Link) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("core: a Link has no JSON form; seal it")
@@ -156,8 +152,8 @@ func ValidTimeZoneName(s string) bool {
 }
 
 // LinkState is the content of a link state token (type s): the assistant's parameters that
-// the callback needs, the origin the user typed and a nonce from which the PKCE verifier
-// toward the server is derived.
+// the callback needs, the origin the user typed, the digest of the browser binding cookie and a
+// nonce from which the PKCE verifier toward the server is derived.
 type LinkState struct {
 	// AssistantState is the assistant's state parameter, echoed back to it.
 	AssistantState string
@@ -167,6 +163,9 @@ type LinkState struct {
 	CodeChallenge string
 	// Origin is the user's server.
 	Origin Origin
+	// BrowserBinding is SHA-256 of the binding cookie set on the browser that typed the address
+	// (NewBrowserBinding). The callback accepts the state only from that browser.
+	BrowserBinding [sha256.Size]byte
 	// ExpiresAt is set by sealing.
 	ExpiresAt time.Time
 
@@ -176,7 +175,8 @@ type LinkState struct {
 
 func (s LinkState) validate() error {
 	if s.AssistantState == "" || len(s.AssistantState) > maxAssistantState || !isPrintableASCII(s.AssistantState, maxAssistantState) ||
-		s.RedirectIndex < 0 || s.RedirectIndex >= MaxRedirectURIs || !ValidChallenge(s.CodeChallenge) || s.Origin.IsZero() {
+		s.RedirectIndex < 0 || s.RedirectIndex >= MaxRedirectURIs || !ValidChallenge(s.CodeChallenge) || s.Origin.IsZero() ||
+		s.BrowserBinding == [sha256.Size]byte{} {
 		return ErrBadTokenContent
 	}
 	return nil
@@ -323,7 +323,10 @@ func (s *Sealer) seal(t TokenType, payload any, now time.Time, rnd io.Reader) (s
 		return "", "", ErrBadTokenContent
 	}
 	kid := ring.CurrentKID(now)
-	aead, _ := aeadOf(kid)
+	aead, ok := aeadOf(kid)
+	if !ok {
+		return "", "", fmt.Errorf("%w: no key for the current kid", ErrKeyRing)
+	}
 	nonce := make([]byte, gcmNonceLen)
 	if _, err := io.ReadFull(rnd, nonce); err != nil {
 		return "", "", ErrNoRandomness
@@ -390,6 +393,7 @@ type statePayload struct {
 	RI  int    `json:"ri"`
 	CC  string `json:"cc"`
 	O   string `json:"o"`
+	BB  string `json:"bb"`
 	N   string `json:"n"`
 	EXP int64  `json:"exp"`
 }
@@ -405,7 +409,7 @@ func (s *Sealer) SealLinkState(st LinkState, now time.Time, rnd io.Reader) (stri
 	}
 	st.ExpiresAt = time.Unix(now.Add(LinkStateLifetime).Unix(), 0).UTC()
 	p := statePayload{AS: st.AssistantState, RI: st.RedirectIndex, CC: st.CodeChallenge, O: st.Origin.String(),
-		N: encodeB64(st.nonce[:]), EXP: st.ExpiresAt.Unix()}
+		BB: encodeB64(st.BrowserBinding[:]), N: encodeB64(st.nonce[:]), EXP: st.ExpiresAt.Unix()}
 	tok, kid, err := s.seal(TypeLinkState, p, now, rnd)
 	if err != nil {
 		return "", LinkState{}, err
@@ -422,7 +426,7 @@ func (s *Sealer) OpenLinkState(tok string, now time.Time) (LinkState, error) {
 		return LinkState{}, err
 	}
 	var p statePayload
-	if err := decodeExact(plaintext, &p, "as", "ri", "cc", "o", "n", "exp"); err != nil {
+	if err := decodeExact(plaintext, &p, "as", "ri", "cc", "o", "bb", "n", "exp"); err != nil {
 		return LinkState{}, err
 	}
 	o, err := ParseOrigin(p.O)
@@ -433,9 +437,14 @@ func (s *Sealer) OpenLinkState(tok string, now time.Time) (LinkState, error) {
 	if !ok || len(n) != linkNonceLen {
 		return LinkState{}, ErrTokenInvalid
 	}
+	bb, ok := decodeB64(p.BB, 64)
+	if !ok || len(bb) != sha256.Size {
+		return LinkState{}, ErrTokenInvalid
+	}
 	st := LinkState{AssistantState: p.AS, RedirectIndex: p.RI, CodeChallenge: p.CC, Origin: o,
 		ExpiresAt: time.Unix(p.EXP, 0).UTC(), kid: kid}
 	copy(st.nonce[:], n)
+	copy(st.BrowserBinding[:], bb)
 	if err := st.validate(); err != nil {
 		return LinkState{}, ErrTokenInvalid
 	}
