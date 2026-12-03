@@ -2,8 +2,8 @@ package studyatrium
 
 import _ "embed"
 
-// profileJSON is the instance profile of ADR 0001, section 3. The placeholders are replaced
-// when the skill exists in the developer console: skill_id, and VENDOR_ID in the redirect URIs.
+// profileJSON is the instance profile of ADR 0001, section 3. skill_id and the redirect URIs are
+// the values the Alexa developer console shows for the StudyAtrium skill (both public).
 //
 //go:embed profile.json
 var profileJSON []byte

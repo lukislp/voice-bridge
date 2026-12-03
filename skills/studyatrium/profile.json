@@ -2,14 +2,14 @@
   "app_id": "studyatrium",
   "platform": "alexa",
   "display_name": "StudyAtrium",
-  "skill_id": "amzn1.ask.skill.00000000-0000-0000-0000-000000000000",
+  "skill_id": "amzn1.ask.skill.29b5c407-53c7-4d4d-9ea0-28bc4c5b9630",
   "link_host": "voice.studyatrium.app",
   "alexa": {
     "client_id": "voice-bridge-studyatrium",
     "redirect_uris": [
-      "https://layla.amazon.com/api/skill/link/VENDOR_ID",
-      "https://pitangui.amazon.com/api/skill/link/VENDOR_ID",
-      "https://alexa.amazon.co.jp/api/skill/link/VENDOR_ID"
+      "https://layla.amazon.com/api/skill/link/MUN4L24X93M16",
+      "https://pitangui.amazon.com/api/skill/link/MUN4L24X93M16",
+      "https://alexa.amazon.co.jp/api/skill/link/MUN4L24X93M16"
     ],
     "client_auth": "basic"
   },
