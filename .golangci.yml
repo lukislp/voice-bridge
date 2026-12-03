@@ -1,0 +1,91 @@
+# golangci-lint v2 configuration. The depguard rules are the import rules of ADR 0001,
+# section 2: the dependency direction of the layers is a CI failure, not a convention. The
+# tests in internal/architecture repeat them and add the source scans a linter cannot do.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gosec
+    - noctx
+    - bodyclose
+  settings:
+    depguard:
+      rules:
+        # Rule 1: internal/core (with core/alexa) imports the standard library only. This also
+        # keeps the core from importing ports, adapters, a cloud SDK or a vendor SDK.
+        core-stdlib-only:
+          list-mode: strict
+          files:
+            - "**/internal/core/**"
+          allow:
+            - $gostd
+            - github.com/lukislp/voice-bridge/internal/core
+        # Rule 2: internal/ports imports the standard library and the core only.
+        ports-stdlib-and-core:
+          list-mode: strict
+          files:
+            - "**/internal/ports/**"
+          allow:
+            - $gostd
+            - github.com/lukislp/voice-bridge/internal/core
+        # Rule 3: the application layers import the standard library, the core and the ports.
+        # Their tests are held to the same rule (the files pattern covers _test.go too).
+        application-stdlib-core-ports:
+          list-mode: strict
+          files:
+            - "**/internal/linking/**"
+            - "**/internal/voice/**"
+          allow:
+            - $gostd
+            - github.com/lukislp/voice-bridge/internal/core
+            - github.com/lukislp/voice-bridge/internal/ports
+        # Rule 4: a skill imports the standard library, the ports and its own packages only:
+        # no core, no adapter, no other module.
+        skills-stdlib-and-ports:
+          list-mode: strict
+          files:
+            - "**/skills/**"
+          allow:
+            - $gostd
+            - github.com/lukislp/voice-bridge/internal/ports
+            - github.com/lukislp/voice-bridge/skills
+          deny:
+            - pkg: net
+              desc: a skill reaches its server only through ports.ServerClient
+            - pkg: net/http
+              desc: a skill reaches its server only through ports.ServerClient
+            - pkg: log
+              desc: the bridge writes no log
+            - pkg: log/slog
+              desc: the bridge writes no log
+        # Rule 4: nothing under internal/ imports a skill; only cmd/<app> names one (rule 6).
+        internal-no-skills:
+          list-mode: lax
+          files:
+            - "**/internal/**"
+          deny:
+            - pkg: github.com/lukislp/voice-bridge/skills
+              desc: the core knows no app; cmd/<app> wires a skill
+            - pkg: github.com/lukislp/voice-bridge/cmd
+              desc: nothing imports a binary
+  exclusions:
+    rules:
+      # Tests may use a plain request against a local test server.
+      - path: _test\.go
+        linters:
+          - noctx
+          - bodyclose
+
+formatters:
+  enable:
+    - gofmt

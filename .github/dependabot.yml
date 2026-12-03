@@ -1,5 +1,5 @@
-# Daily Dependabot updates. Only GitHub Actions exist so far; Go modules, npm (edge) and OpenTofu
-# providers are added with the code that brings them. Commit prefixes follow Conventional Commits.
+# Daily Dependabot updates: GitHub Actions and Go modules. npm (edge) and OpenTofu providers are
+# added with the code that brings them. Commit prefixes follow Conventional Commits.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -31,3 +31,18 @@ updates:
       codeql-action:
         patterns:
           - "github/codeql-action*"
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: daily
+    commit-message:
+      prefix: "fix(deps)"
+    reviewers:
+      - "lukislp"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    groups:
+      go-modules:
+        patterns:
+          - "*"

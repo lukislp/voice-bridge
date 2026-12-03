@@ -1,9 +1,8 @@
 name: CI
 
-# Phase 0 holds documentation only: Markdown lint, actionlint and the REUSE licence check on every
-# pull request and on main. The Go jobs (gofmt, go vet, golangci-lint with the architecture rules,
-# govulncheck, go test) join this workflow with the first code. The check name in the branch
-# ruleset is the job name: lint.
+# Lint (Markdown, gofmt, go vet, golangci-lint with the architecture rules, govulncheck,
+# actionlint, REUSE) and tests (go test -race with coverage, go build) on every pull request and
+# on main. The check names in the branch ruleset are the job names: lint, test.
 on:
   push:
     branches: [main]
@@ -16,7 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GO_VERSION: "1.27.4"
+  GOLANGCI_LINT_VERSION: "v2.15.0"
+  GOVULNCHECK_VERSION: "v1.10.0"
   ACTIONLINT_VERSION: "v1.7.12"
 
 # Least-privilege default for GITHUB_TOKEN: jobs that need more declare it themselves.
@@ -32,8 +32,9 @@ jobs:
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
-          # setup-go downloads Go from GitHub releases (or go.dev as a fallback); go run of
-          # actionlint resolves modules through the Go proxy and checks the checksum database;
+          # setup-go and the golangci-lint action download from GitHub releases (or go.dev as a
+          # fallback); go run of govulncheck and actionlint resolves modules through the Go proxy
+          # and checks the checksum database; govulncheck reads its database from vuln.go.dev;
           # REUSE comes from PyPI.
           allowed-endpoints: >
             api.github.com:443
@@ -47,6 +48,7 @@ jobs:
             raw.githubusercontent.com:443
             release-assets.githubusercontent.com:443
             sum.golang.org:443
+            vuln.go.dev:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -56,8 +58,23 @@ jobs:
           globs: "**/*.md"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
           cache: false
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-formatted:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+      - run: go vet ./...
+      # Includes the depguard rules that guard the layers (ADR 0001, section 2).
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+      - name: govulncheck
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
       - name: actionlint
         run: go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -67,3 +84,44 @@ jobs:
         run: |
           python3 -m pip install --require-hashes --no-deps -r tools/reuse-requirements.txt
           reuse lint
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          # setup-go downloads Go from GitHub releases (or go.dev as a fallback). The module has
+          # no dependencies, so nothing else is fetched; the tests use no network.
+          allowed-endpoints: >
+            api.github.com:443
+            dl.google.com:443
+            github.com:443
+            go.dev:443
+            objects.githubusercontent.com:443
+            proxy.golang.org:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            sum.golang.org:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go build ./...
+      - name: Build the function binary (linux/arm64, as deployed)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /tmp/bootstrap ./cmd/studyatrium
+      - name: go test with coverage
+        run: go test -race -covermode=atomic -coverprofile=coverage.txt ./...
+      - name: Coverage summary
+        run: |
+          {
+            echo "### Coverage"
+            echo '```'
+            go tool cover -func=coverage.txt | tail -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
