@@ -1,6 +1,7 @@
 // Package keys holds the key sources that ship with the bridge: keys from environment
-// variables and keys from a directory. The SSM key source comes in phase 3 (ADR 0001,
-// section 18) and plugs into the same port (ports.KeySource) through configuration.
+// variables and keys from a directory. The SSM key source is the sibling package ssmkeys
+// (ADR 0001, section 11); all three plug into the same port (ports.KeySource) through
+// configuration.
 //
 // Encoding. A symmetric key (key types link and token) is written as
 // standard base64 with padding of exactly 32 bytes: 44 characters. That is what

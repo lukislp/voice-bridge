@@ -14,6 +14,7 @@ import (
 	"github.com/lukislp/voice-bridge/internal/adapters/keyrings"
 	"github.com/lukislp/voice-bridge/internal/adapters/keys"
 	"github.com/lukislp/voice-bridge/internal/adapters/safehttp"
+	"github.com/lukislp/voice-bridge/internal/adapters/ssmkeys"
 	"github.com/lukislp/voice-bridge/internal/adapters/system"
 	"github.com/lukislp/voice-bridge/internal/core"
 	"github.com/lukislp/voice-bridge/internal/linking"
@@ -37,12 +38,15 @@ type Config struct {
 	Mode string
 	// Addr is VB_ADDR, the listen address (the runtime adapter forwards to it).
 	Addr string
-	// KeySource is VB_KEY_SOURCE: env (default) or file; ssm arrives in phase 3.
+	// KeySource is VB_KEY_SOURCE: env (default), file or ssm.
 	KeySource string
 	// KeyDir is VB_KEY_DIR, the directory of the file key source.
 	KeyDir string
-	// KeySSMPath is VB_KEY_SSM_PATH, the parameter path of the ssm key source (phase 3).
+	// KeySSMPath is VB_KEY_SSM_PATH, the parameter path of the ssm key source, for example
+	// /voice-bridge/studyatrium.
 	KeySSMPath string
+	// Region is AWS_REGION, which the function runtime sets; the ssm key source needs it.
+	Region string
 	// KeyTypes is VB_KEY_TYPES: when set, it must name exactly the key types the mode reads.
 	KeyTypes string
 	// ProfilePath is VB_PROFILE_PATH: a profile file packaged with the binary; empty uses the
@@ -69,6 +73,7 @@ func configFrom(getenv func(string) string) (Config, error) {
 		KeySource:   getenv("VB_KEY_SOURCE"),
 		KeyDir:      getenv("VB_KEY_DIR"),
 		KeySSMPath:  getenv("VB_KEY_SSM_PATH"),
+		Region:      getenv("AWS_REGION"),
 		KeyTypes:    getenv("VB_KEY_TYPES"),
 		ProfilePath: getenv("VB_PROFILE_PATH"),
 		LinkHost:    getenv("VB_LINK_HOST"),
@@ -95,9 +100,14 @@ func configFrom(getenv func(string) string) (Config, error) {
 			return Config{}, errors.New("VB_KEY_SOURCE=file needs VB_KEY_DIR")
 		}
 	case KeySourceSSM:
-		return Config{}, errors.New("VB_KEY_SOURCE=ssm is not available yet (phase 3)")
+		if c.KeySSMPath == "" {
+			return Config{}, errors.New("VB_KEY_SOURCE=ssm needs VB_KEY_SSM_PATH")
+		}
+		if c.Region == "" {
+			return Config{}, errors.New("VB_KEY_SOURCE=ssm needs AWS_REGION (the function runtime sets it)")
+		}
 	default:
-		return Config{}, errors.New("VB_KEY_SOURCE must be env or file")
+		return Config{}, errors.New("VB_KEY_SOURCE must be env, file or ssm")
 	}
 	if c.KeyTypes != "" && c.KeyTypes != strings.Join(keyTypesOf(c.Mode), ",") {
 		return Config{}, fmt.Errorf("VB_KEY_TYPES must be %q for VB_FUNCTION=%s", strings.Join(keyTypesOf(c.Mode), ","), c.Mode)
@@ -153,12 +163,27 @@ func build(c Config, d Deps) (http.Handler, error) {
 		return nil, errors.New("VB_LINK_HOST does not match the profile's link host")
 	}
 	var source ports.KeySource = keys.NewEnv(d.Environ)
-	if c.KeySource == KeySourceFile {
+	switch c.KeySource {
+	case KeySourceFile:
 		f, err := keys.NewFile(c.KeyDir)
 		if err != nil {
 			return nil, err
 		}
 		source = f
+	case KeySourceSSM:
+		// The source reads the parameters on every call and keeps nothing; the keyrings cache
+		// below holds the rings and reloads them (keyrings.DefaultTTL), so a new kid reaches a
+		// warm instance without a restart.
+		s, err := ssmkeys.New(ssmkeys.Config{
+			Region:      c.Region,
+			PathPrefix:  c.KeySSMPath,
+			KeyTypes:    keyTypesOf(c.Mode),
+			Credentials: ssmkeys.NewEnvCredentials(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		source = s
 	}
 	need := keyrings.Need{Token: true}
 	if c.Mode != ModeSkill {

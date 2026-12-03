@@ -35,7 +35,10 @@ func TestConfigFrom(t *testing.T) {
 		{"skill asks for more keys", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_TYPES": "link,token,client-secret"}, Config{}, "VB_KEY_TYPES"},
 		{"link asks for fewer keys", map[string]string{"VB_FUNCTION": "link", "VB_KEY_TYPES": "token"}, Config{}, "VB_KEY_TYPES"},
 		{"file source without dir", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_SOURCE": "file"}, Config{}, "VB_KEY_DIR"},
-		{"ssm source not yet", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_SOURCE": "ssm"}, Config{}, "phase 3"},
+		{"ssm source without path", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_SOURCE": "ssm", "AWS_REGION": "eu-west-1"}, Config{}, "VB_KEY_SSM_PATH"},
+		{"ssm source without region", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_SOURCE": "ssm", "VB_KEY_SSM_PATH": "/voice-bridge/x"}, Config{}, "AWS_REGION"},
+		{"ssm source", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_SOURCE": "ssm", "VB_KEY_SSM_PATH": "/voice-bridge/x", "AWS_REGION": "eu-west-1", "VB_KEY_TYPES": "token"},
+			Config{Mode: "skill", Addr: ":8080", KeySource: KeySourceSSM, KeySSMPath: "/voice-bridge/x", Region: "eu-west-1", KeyTypes: "token", EventPath: "/events"}, ""},
 		{"unknown source", map[string]string{"VB_FUNCTION": "skill", "VB_KEY_SOURCE": "vault"}, Config{}, "VB_KEY_SOURCE"},
 		{"no mode", map[string]string{}, Config{}, "VB_FUNCTION"},
 		{"unknown mode", map[string]string{"VB_FUNCTION": "both"}, Config{}, "VB_FUNCTION"},
@@ -128,6 +131,19 @@ func TestBuildRoutesPerMode(t *testing.T) {
 	}
 }
 
+// TestBuildWithTheSSMKeySource: the wiring accepts the ssm source in every mode. Building makes no
+// request: the source reads the parameters on the first key use, which this test never reaches.
+func TestBuildWithTheSSMKeySource(t *testing.T) {
+	for _, mode := range []string{ModeSkill, ModeLink, ModeLocal} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := Config{Mode: mode, KeySource: KeySourceSSM, KeySSMPath: "/voice-bridge/studyatrium", Region: "eu-west-1", EventPath: "/events"}
+			if _, err := build(cfg, testDeps(idleUpstream{})); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestBuildEventPath(t *testing.T) {
 	h, err := build(Config{Mode: ModeSkill, KeySource: KeySourceEnv, EventPath: "/alexa/skill"}, testDeps(idleUpstream{}))
 	if err != nil {
@@ -157,6 +173,8 @@ func TestBuildFailures(t *testing.T) {
 		{"profile file missing", Config{Mode: ModeLocal, EventPath: "/events", ProfilePath: filepath.Join(dir, "none.json")}},
 		{"profile file invalid", Config{Mode: ModeLocal, EventPath: "/events", ProfilePath: badProfile}},
 		{"key dir missing", Config{Mode: ModeSkill, EventPath: "/events", KeySource: KeySourceFile, KeyDir: filepath.Join(dir, "nokeys")}},
+		{"ssm path malformed", Config{Mode: ModeSkill, EventPath: "/events", KeySource: KeySourceSSM, KeySSMPath: "voice-bridge/x/", Region: "eu-west-1"}},
+		{"ssm region malformed", Config{Mode: ModeSkill, EventPath: "/events", KeySource: KeySourceSSM, KeySSMPath: "/voice-bridge/x", Region: "nowhere"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

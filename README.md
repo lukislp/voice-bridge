@@ -53,8 +53,9 @@ The binary reads its configuration from the environment:
 | --- | --- |
 | `VB_FUNCTION` | `skill` (the Alexa event path), `link` (the link endpoints) or `local` (both). |
 | `VB_ADDR` | Listen address, default `:8080`. |
-| `VB_KEY_SOURCE` | `env` (default) or `file`; the SSM source comes in phase 3. |
+| `VB_KEY_SOURCE` | `env` (default), `file` or `ssm` (the deployed functions: Parameter Store, reloaded every five minutes). |
 | `VB_KEY_DIR` | Key directory of the `file` source: `<dir>/<type>/<kid>`. |
+| `VB_KEY_SSM_PATH` | Parameter path of the `ssm` source, for example `/voice-bridge/<app>`: the keys are `<path>/<type>/<kid>`. It also needs `AWS_REGION`, which the Lambda runtime sets. |
 | `VB_KEY_<TYPE>__<KID>` | A key of the `env` source, for example `VB_KEY_TOKEN__k1`. |
 | `VB_KEY_TYPES` | Optional; must name the key types of the function. |
 | `VB_PROFILE_PATH` | Optional profile file; without it the profile built into the binary is used. |
