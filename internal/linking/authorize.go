@@ -18,7 +18,7 @@ const (
 	paramChallenge     = "code_challenge"
 	paramMethod        = "code_challenge_method"
 	paramAddress       = "address"
-	maxAssistantState  = 1024
+	maxAssistantState  = 2048
 	responseTypeCode   = "code"
 	errInvalidRequest  = "invalid_request"
 	errUnsupportedResp = "unsupported_response_type"
