@@ -18,8 +18,14 @@ import (
 const (
 	// DefaultTTL is how long a loaded key set is used before it is read again.
 	DefaultTTL = 5 * time.Minute
-	// DefaultLoadTimeout bounds one load (ADR 0001, section 6: one key source call, 1 s).
+	// DefaultLoadTimeout bounds a reload while a key set is held (ADR 0001, section 6: one key source
+	// call, 1 s). A reload that fails keeps the old set, so a short bound costs nothing.
 	DefaultLoadTimeout = time.Second
+	// FirstLoadTimeout bounds the first load of a fresh instance, which has no set to fall back on.
+	// On a cold function the first call to the store pays the TLS handshake, the signature and the
+	// decryption on a small CPU share; 1 s proved too short (the first voice request after idle
+	// answered "unavailable"). A longer configured load timeout wins.
+	FirstLoadTimeout = 4 * time.Second
 	// RetryAfter is how long a cache that holds a key set waits after a failed reload.
 	RetryAfter = 30 * time.Second
 )
@@ -66,7 +72,11 @@ func (c *Cache) KeySet(ctx context.Context) (ports.KeySet, error) {
 	if c.loaded && now.Sub(c.loadedAt) < c.ttl {
 		return c.set, nil
 	}
-	set, err := c.load(ctx)
+	timeout := c.loadTimeout
+	if !c.loaded {
+		timeout = max(timeout, FirstLoadTimeout)
+	}
+	set, err := c.load(ctx, timeout)
 	if err != nil {
 		if c.loaded {
 			// The old set still opens every token it opened before; a store hiccup must not
@@ -83,8 +93,8 @@ func (c *Cache) KeySet(ctx context.Context) (ports.KeySet, error) {
 	return set, nil
 }
 
-func (c *Cache) load(ctx context.Context) (ports.KeySet, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.loadTimeout)
+func (c *Cache) load(ctx context.Context, timeout time.Duration) (ports.KeySet, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var link, token *core.KeyRing
 	var set ports.KeySet
