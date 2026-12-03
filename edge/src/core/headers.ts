@@ -10,6 +10,7 @@
 // Worker sets is trustworthy to the function; because the Worker builds the header list from
 // scratch, a client-supplied copy of the name is never forwarded.
 
+import { normalizeLanguage } from "./language.js";
 import type { Route } from "./routes.js";
 
 export const CLIENT_AUTHORIZATION_HEADER = "x-vb-client-authorization";
@@ -134,7 +135,8 @@ export type UpstreamHeaders = { ok: true; headers: Headers } | { ok: false; reas
 
 /**
  * The headers of the request to the function, before signing: `content-type` for a form route and,
- * on the token route, the moved client credentials. Nothing else, no address, no user agent.
+ * on the token route, the moved client credentials, on the page routes the normalised language tag
+ * (never the raw header) and on the callback the binding cookie. Nothing else, no address, no user agent.
  */
 export function buildUpstreamHeaders(route: Route, incoming: Headers): UpstreamHeaders {
   const headers = new Headers();
@@ -155,6 +157,12 @@ export function buildUpstreamHeaders(route: Route, incoming: Headers): UpstreamH
     const bound = bindingCookieHeader(incoming.get("cookie"));
     if (bound !== null) {
       headers.set("cookie", bound);
+    }
+  }
+  if (route.pageLanguage) {
+    const language = normalizeLanguage(incoming.get("accept-language"));
+    if (language !== null) {
+      headers.set("accept-language", language);
     }
   }
   return { ok: true, headers };
