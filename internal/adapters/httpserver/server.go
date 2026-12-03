@@ -1,0 +1,251 @@
+// Package httpserver is the HTTP adapter of the link endpoints (ADR 0001, section 6): the
+// authorize page and its form, the callback from the user's server, the token endpoint, the
+// static files of the page and a health check. It turns the results of internal/linking into
+// HTTP answers and renders the address page. It writes no log.
+package httpserver
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/lukislp/voice-bridge/internal/linking"
+)
+
+// Paths of the link host (ADR 0001, section 12: the Worker's route allow-list).
+const (
+	PathAuthorize = "/oauth/authorize"
+	PathCallback  = "/oauth/callback"
+	PathToken     = "/oauth/token" //nolint:gosec // a path, not a credential
+	PathStatic    = "/static/"
+	PathHealth    = "/healthz"
+)
+
+// maxFormBytes caps a form body.
+const maxFormBytes = 16 << 10
+
+// contentSecurityPolicy allows nothing but the page's own style sheet and the form. The form
+// target redirects to the user's own server, which form-action must allow.
+const contentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' https:; base-uri 'none'; frame-ancestors 'none'"
+
+//go:embed static
+var staticFiles embed.FS
+
+// Linking is the part of the linking service this adapter calls.
+type Linking interface {
+	Authorize(q url.Values) linking.Result
+	Submit(ctx context.Context, form url.Values) linking.Result
+	Callback(ctx context.Context, q url.Values) linking.Result
+	Token(ctx context.Context, req linking.TokenRequest) linking.TokenResult
+}
+
+// New returns the handler of the link endpoints.
+func New(svc Linking) http.Handler {
+	mux := http.NewServeMux()
+	h := &handler{svc: svc}
+	mux.HandleFunc(PathAuthorize, h.authorize)
+	mux.HandleFunc(PathCallback, h.callback)
+	mux.HandleFunc(PathToken, h.token)
+	mux.HandleFunc(PathHealth, health)
+	mux.HandleFunc(PathStatic+"style.css", styleSheet)
+	return secureHeaders(mux)
+}
+
+type handler struct{ svc Linking }
+
+// secureHeaders sets the headers every answer carries.
+func secureHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Cache-Control", "no-store")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// styleSheet serves the page's only style sheet; nothing else under /static/ exists.
+func styleSheet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	data, err := staticFiles.ReadFile("static/style.css")
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, "ok\n")
+}
+
+func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		h.write(w, r, h.svc.Authorize(r.URL.Query()))
+	case http.MethodPost:
+		form, ok := readForm(w, r)
+		if !ok {
+			return
+		}
+		h.write(w, r, h.svc.Submit(r.Context(), form))
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (h *handler) callback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	h.write(w, r, h.svc.Callback(r.Context(), r.URL.Query()))
+}
+
+func (h *handler) token(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	form, ok := readForm(w, r)
+	if !ok {
+		return
+	}
+	req := linking.TokenRequest{Form: form}
+	if user, secret, has := clientCredentials(r); has {
+		// RFC 6749, section 2.3.1: both parts are form-encoded before Basic encoding.
+		u, err1 := url.QueryUnescape(user)
+		s, err2 := url.QueryUnescape(secret)
+		if err1 != nil || err2 != nil {
+			writeJSON(w, http.StatusBadRequest, linking.TokenBody{Error: "invalid_request"})
+			return
+		}
+		req.Basic, req.BasicUser, req.BasicSecret = true, u, s
+	}
+	res := h.svc.Token(r.Context(), req)
+	if res.BasicChallenge {
+		w.Header().Set("WWW-Authenticate", `Basic realm="token"`)
+	}
+	w.Header().Set("Pragma", "no-cache")
+	writeJSON(w, res.Status, res.Body)
+}
+
+// ClientAuthorizationHeader carries the assistant's Basic credentials when the edge in front of
+// the link function needs the Authorization header for its own request signature (ADR 0001,
+// section 12). When present it is used instead of Authorization.
+const ClientAuthorizationHeader = "X-VB-Client-Authorization"
+
+// clientCredentials reads the Basic credentials of the token endpoint.
+func clientCredentials(r *http.Request) (user, secret string, ok bool) {
+	if v := r.Header.Get(ClientAuthorizationHeader); v != "" {
+		shadow := &http.Request{Header: http.Header{"Authorization": {v}}}
+		return shadow.BasicAuth()
+	}
+	return r.BasicAuth()
+}
+
+// readForm reads an application/x-www-form-urlencoded body of at most maxFormBytes.
+func readForm(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	ct := r.Header.Get("Content-Type")
+	if mt, _, _ := strings.Cut(ct, ";"); strings.TrimSpace(strings.ToLower(mt)) != "application/x-www-form-urlencoded" {
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+		return nil, false
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxFormBytes+1))
+	if err != nil || len(body) > maxFormBytes {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return nil, false
+	}
+	return form, true
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+// write turns a linking result into an answer.
+func (h *handler) write(w http.ResponseWriter, r *http.Request, res linking.Result) {
+	if res.Kind == linking.Redirect {
+		w.Header().Set("Location", res.Location)
+		w.WriteHeader(res.Status)
+		return
+	}
+	lang := language(r.Header.Get("Accept-Language"))
+	view := pageView{Lang: lang, T: textsFor(lang), Page: res.Page, Form: res.Kind == linking.ShowAddressPage}
+	view.Message = view.T.message(res.Page)
+	w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(res.Status)
+	_ = pageTemplate.Execute(w, view)
+}
+
+type pageView struct {
+	Lang    string
+	T       texts
+	Page    linking.Page
+	Form    bool
+	Message string
+}
+
+var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Page.DisplayName}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+<h1>{{.Page.DisplayName}}</h1>
+{{if .Form}}<p>{{.T.Intro}}</p>{{end}}
+{{if .Message}}<p class="problem" role="alert">{{.Message}}</p>{{end}}
+{{if .Form}}<form method="post" action="/oauth/authorize">
+<label for="address">{{.T.Label}}</label>
+<input id="address" name="address" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required placeholder="{{.T.Placeholder}}" value="{{.Page.Address}}">
+<input type="hidden" name="response_type" value="{{.Page.Params.ResponseType}}">
+<input type="hidden" name="client_id" value="{{.Page.Params.ClientID}}">
+<input type="hidden" name="redirect_uri" value="{{.Page.Params.RedirectURI}}">
+<input type="hidden" name="state" value="{{.Page.Params.State}}">
+<input type="hidden" name="code_challenge" value="{{.Page.Params.CodeChallenge}}">
+<input type="hidden" name="code_challenge_method" value="{{.Page.Params.CodeChallengeMethod}}">
+<button type="submit">{{.T.Continue}}</button>
+</form>{{end}}
+{{if .Page.RetryURL}}<p><a href="{{.Page.RetryURL}}">{{.T.Retry}}</a></p>{{end}}
+</main>
+</body>
+</html>
+`))
