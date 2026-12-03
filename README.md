@@ -21,10 +21,49 @@ skill to their own server, and forwards each request to that server.
 
 ## Status
 
-Phase 0 (foundations). Nothing is deployed yet. The architecture and the
-account-linking contract are proposed in
+Phase 1 (core, ports, skill; no cloud). Nothing is deployed yet. The architecture
+and the account-linking contract are in
 [ADR 0001](docs/adr/0001-voice-bridge-architecture-and-contract.md). The first
 instance is the Amazon Alexa skill of StudyAtrium.
+
+## Layout
+
+| Path | Content |
+| --- | --- |
+| `internal/core` | The domain, no I/O: sealed tokens (`vb1.<type>.<kid>.<b64>`, AES-256-GCM), key rings and kids, PKCE, the server address rules, the link.v1 messages, the profile, locales. `internal/core/alexa` holds the Alexa request and response model and its verification. |
+| `internal/ports` | The interfaces the layers meet at: clock, key source, resolver, upstream, and the `Skill` port. |
+| `internal/linking` | Account linking: authorize page, address check, callback, token endpoint. |
+| `internal/voice` | One skill request: verify, open the access token, run the skill, render. |
+| `internal/adapters` | `safehttp` (the guarded client toward users' servers), `httpserver` (link endpoints), `alexa` (event path), `keys` (env, file), `keyrings`, `system`. |
+| `internal/architecture` | Tests that guard the layering. |
+| `skills/studyatrium` | The StudyAtrium skill: intents, texts, profile, Alexa skill package. |
+| `cmd/studyatrium` | The binary of the StudyAtrium instance; the only place that names a skill. |
+
+The core imports the standard library only and knows no app; nothing under
+`internal/` imports a skill. `golangci-lint` (depguard) and the architecture
+tests enforce it.
+
+## Running locally
+
+Go 1.27 or newer. `go test ./...` runs every test without network access.
+
+The binary reads its configuration from the environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `VB_FUNCTION` | `skill` (the Alexa event path), `link` (the link endpoints) or `local` (both). |
+| `VB_ADDR` | Listen address, default `:8080`. |
+| `VB_KEY_SOURCE` | `env` (default) or `file`; the SSM source comes in phase 3. |
+| `VB_KEY_DIR` | Key directory of the `file` source: `<dir>/<type>/<kid>`. |
+| `VB_KEY_<TYPE>__<KID>` | A key of the `env` source, for example `VB_KEY_TOKEN__k1`. |
+| `VB_KEY_TYPES` | Optional; must name the key types of the function. |
+| `VB_PROFILE_PATH` | Optional profile file; without it the profile built into the binary is used. |
+| `VB_LINK_HOST` | Optional; must equal the profile's link host. |
+| `AWS_LWA_PASS_THROUGH_PATH` | Path of the Alexa event, default `/events`. |
+
+Link and token keys are 32 random bytes in standard base64
+(`openssl rand -base64 32`); the client secret is text of 16 to 512 characters.
+The bridge writes no log.
 
 ## Contributing
 
