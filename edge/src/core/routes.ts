@@ -1,0 +1,98 @@
+// The route allow-list (ADR 0001 section 12). Anything not listed here is answered by the Worker
+// itself and never reaches the link function. Methods follow section 6.
+
+import { TOKEN_TIMEOUT_CAP_MS } from "./types.js";
+
+export type RouteId = "authorize_page" | "authorize_submit" | "callback" | "token" | "static" | "health";
+
+/** Which rate limiting binding counts a route. Null: the route is not counted. */
+export type LimiterName = "authorize" | "token" | "health";
+
+export interface Route {
+  id: RouteId;
+  method: "GET" | "POST";
+  /** Largest request body accepted, in bytes. 0 means the request carries no body. */
+  maxBodyBytes: number;
+  /** Whether the query string reaches the function (authorize page and callback only). */
+  forwardQuery: boolean;
+  /** Whether a request body must be a form and is forwarded. */
+  form: boolean;
+  /** Whether the incoming `Authorization` header (Alexa's client credentials) moves to the function. */
+  clientAuthorization: boolean;
+  limiter: LimiterName | null;
+  /** Lower deadline for this route in ms, or null for the configured default. */
+  timeoutCapMs: number | null;
+}
+
+/**
+ * Body caps (my proposal, not in the ADR):
+ * - authorize form: 8 KiB. Hidden Alexa fields, a bounded `state`, a typed address.
+ * - token form: 4 KiB. Code or refresh token, redirect URI, PKCE verifier (43 to 128 characters).
+ */
+export const BODY_CAPS = { authorize: 8 * 1024, token: 4 * 1024, none: 0 } as const;
+
+const BASE = { forwardQuery: false, form: false, clientAuthorization: false, limiter: null, timeoutCapMs: null } as const;
+
+const AUTHORIZE_PAGE: Route = { ...BASE, id: "authorize_page", method: "GET", maxBodyBytes: 0, forwardQuery: true };
+const AUTHORIZE_SUBMIT: Route = {
+  ...BASE,
+  id: "authorize_submit",
+  method: "POST",
+  maxBodyBytes: BODY_CAPS.authorize,
+  form: true,
+  limiter: "authorize",
+};
+const CALLBACK: Route = { ...BASE, id: "callback", method: "GET", maxBodyBytes: 0, forwardQuery: true };
+const TOKEN: Route = {
+  ...BASE,
+  id: "token",
+  method: "POST",
+  maxBodyBytes: BODY_CAPS.token,
+  form: true,
+  clientAuthorization: true,
+  limiter: "token",
+  timeoutCapMs: TOKEN_TIMEOUT_CAP_MS,
+};
+const STATIC: Route = { ...BASE, id: "static", method: "GET", maxBodyBytes: 0 };
+const HEALTH: Route = { ...BASE, id: "health", method: "GET", maxBodyBytes: 0, limiter: "health" };
+
+/** `/static/` followed by one to three plain segments, as the function's fonts and icon need. */
+const STATIC_PATH = /^\/static\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,2}$/;
+
+export type RouteMatch =
+  | { kind: "match"; route: Route; path: string }
+  | { kind: "not_found" }
+  | { kind: "method_not_allowed"; allow: string };
+
+/**
+ * Decides what a request is. `pathname` comes from a parsed URL, so dot segments are already
+ * resolved. A path that is not exactly one of the listed ones, a trailing slash included, is a 404;
+ * the query string is never part of the decision.
+ */
+export function matchRoute(method: string, pathname: string): RouteMatch {
+  let methods: readonly Route[];
+  switch (pathname) {
+    case "/oauth/authorize":
+      methods = [AUTHORIZE_PAGE, AUTHORIZE_SUBMIT];
+      break;
+    case "/oauth/callback":
+      methods = [CALLBACK];
+      break;
+    case "/oauth/token":
+      methods = [TOKEN];
+      break;
+    case "/healthz":
+      methods = [HEALTH];
+      break;
+    default:
+      if (!STATIC_PATH.test(pathname)) {
+        return { kind: "not_found" };
+      }
+      methods = [STATIC];
+  }
+  const route = methods.find((candidate) => candidate.method === method);
+  if (route === undefined) {
+    return { kind: "method_not_allowed", allow: methods.map((candidate) => candidate.method).join(", ") };
+  }
+  return { kind: "match", route, path: pathname };
+}

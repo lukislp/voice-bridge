@@ -1,4 +1,4 @@
-# Daily Dependabot updates. Only GitHub Actions exist so far; Go modules, npm (edge) and OpenTofu
+# Daily Dependabot updates. GitHub Actions and npm (edge) exist so far; Go modules and OpenTofu
 # providers are added with the code that brings them. Commit prefixes follow Conventional Commits.
 version: 2
 updates:
@@ -31,3 +31,24 @@ updates:
       codeql-action:
         patterns:
           - "github/codeql-action*"
+  - package-ecosystem: npm
+    directory: /edge
+    schedule:
+      interval: daily
+    commit-message:
+      prefix: "fix(deps)"
+    reviewers:
+      - "lukislp"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    groups:
+      edge-npm:
+        patterns:
+          - "*"
+    # TypeScript 7 (the native compiler) is not supported by typescript-eslint 8.x, which refuses
+    # to load with it (typescript-eslint issue 10940). Stay on 6.x until typescript-eslint supports 7;
+    # then remove this rule.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
