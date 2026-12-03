@@ -48,8 +48,8 @@ with `Allow`. Methods follow ADR section 6.
 - Redirects of the function (the `303` to the user's server, the `302` to Alexa) are returned as they are.
 - Response headers are passed by allow-list: `content-type`, `cache-control`, `pragma`, `location`, `retry-after`,
   `www-authenticate`, `content-security-policy`, `referrer-policy`, `x-content-type-options`, `x-frame-options`,
-  `permissions-policy`, `content-language`, plus the binding `Set-Cookie` described below. Without a `cache-control` from the function, everything but
-  `/static/*` gets `no-store`.
+  `permissions-policy`, `content-language`, plus the binding `Set-Cookie` described below.
+  Without a `cache-control` from the function, everything but `/static/*` gets `no-store`.
 
 ## Headers: what the function receives
 
