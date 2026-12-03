@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"go/parser"
 	"go/token"
+	"image"
+	_ "image/png" // registers the PNG decoder for image.DecodeConfig
 	"os"
 	"path/filepath"
 	"regexp"
@@ -238,8 +240,15 @@ func TestSkillManifest(t *testing.T) {
 					Summary        string   `json:"summary"`
 					Description    string   `json:"description"`
 					ExamplePhrases []string `json:"examplePhrases"`
+					SmallIconURI   string   `json:"smallIconUri"`
+					LargeIconURI   string   `json:"largeIconUri"`
 				} `json:"locales"`
 			} `json:"publishingInformation"`
+			PrivacyAndCompliance struct {
+				Locales map[string]struct {
+					PrivacyPolicyURL string `json:"privacyPolicyUrl"`
+				} `json:"locales"`
+			} `json:"privacyAndCompliance"`
 			APIs struct {
 				Custom struct {
 					Endpoint struct {
@@ -261,6 +270,12 @@ func TestSkillManifest(t *testing.T) {
 		if info.Name != "StudyAtrium" || info.Summary == "" || info.Description == "" || len(info.ExamplePhrases) == 0 {
 			t.Errorf("%s: incomplete publishing information %+v", l, info)
 		}
+		// The console requires both icons: PNG, 108x108 and 512x512.
+		checkIcon(t, l, info.SmallIconURI, 108)
+		checkIcon(t, l, info.LargeIconURI, 512)
+		if u := m.Manifest.PrivacyAndCompliance.Locales[l].PrivacyPolicyURL; !strings.HasPrefix(u, "https://") {
+			t.Errorf("%s: privacy policy URL %q is not https", l, u)
+		}
 	}
 	if len(locales) != len(modelLocales) {
 		t.Errorf("manifest locales %d, models %d", len(locales), len(modelLocales))
@@ -277,6 +292,31 @@ func TestSkillManifest(t *testing.T) {
 		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(forbidden)) {
 			t.Errorf("skill.json mentions %q", forbidden)
 		}
+	}
+}
+
+// checkIcon asserts that uri names a file in the skill package (file://, as the ASK CLI reads it)
+// that is a PNG of size x size pixels.
+func checkIcon(t *testing.T, locale, uri string, size int) {
+	t.Helper()
+	rel, ok := strings.CutPrefix(uri, "file://")
+	if !ok {
+		t.Errorf("%s: icon %q is not a file:// URI in the skill package", locale, uri)
+		return
+	}
+	f, err := os.Open(filepath.Join("skill-package", filepath.FromSlash(rel)))
+	if err != nil {
+		t.Errorf("%s: icon %q: %v", locale, uri, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	cfg, format, err := image.DecodeConfig(f)
+	if err != nil || format != "png" {
+		t.Errorf("%s: icon %q is not a PNG (%v)", locale, uri, err)
+		return
+	}
+	if cfg.Width != size || cfg.Height != size {
+		t.Errorf("%s: icon %q is %dx%d, want %dx%d", locale, uri, cfg.Width, cfg.Height, size, size)
 	}
 }
 

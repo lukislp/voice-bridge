@@ -9,6 +9,8 @@
       "testingInstructions": "Placeholder: filled in before certification (phase 4).",
       "locales": {
         "de-DE": {
+          "smallIconUri": "file://assets/images/small-icon.png",
+          "largeIconUri": "file://assets/images/large-icon.png",
           "name": "StudyAtrium",
           "summary": "Sprachsteuerung für deinen eigenen StudyAtrium-Server.",
           "description": "Frag nach deinen Kursen, deinem Fokus-Timer, deiner Lernzeit, deiner nächsten Lernsession, deinen Lernzielen und Studiengängen oder lege eine Notiz an. Der Skill spricht mit deinem eigenen StudyAtrium-Server.",
@@ -20,6 +22,8 @@
           "keywords": ["studium", "lernen", "timer", "notizen"]
         },
         "en-US": {
+          "smallIconUri": "file://assets/images/small-icon.png",
+          "largeIconUri": "file://assets/images/large-icon.png",
           "name": "StudyAtrium",
           "summary": "Voice control for your own StudyAtrium server.",
           "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programs, or create a note. The skill talks to your own StudyAtrium server.",
@@ -31,6 +35,8 @@
           "keywords": ["study", "learning", "timer", "notes"]
         },
         "en-GB": {
+          "smallIconUri": "file://assets/images/small-icon.png",
+          "largeIconUri": "file://assets/images/large-icon.png",
           "name": "StudyAtrium",
           "summary": "Voice control for your own StudyAtrium server.",
           "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programmes, or create a note. The skill talks to your own StudyAtrium server.",
@@ -51,6 +57,11 @@
       }
     },
     "privacyAndCompliance": {
+      "locales": {
+        "de-DE": { "privacyPolicyUrl": "https://legal.lktec.org/studyatrium/" },
+        "en-US": { "privacyPolicyUrl": "https://legal.lktec.org/en/studyatrium/" },
+        "en-GB": { "privacyPolicyUrl": "https://legal.lktec.org/en/studyatrium/" }
+      },
       "allowsPurchases": false,
       "usesPersonalInfo": true,
       "isChildDirected": false,
