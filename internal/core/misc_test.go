@@ -40,6 +40,50 @@ func TestPKCE(t *testing.T) {
 	}
 }
 
+func TestNormalizeChallenge(t *testing.T) {
+	const canonical = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+	tests := []struct {
+		name, in, want string
+		ok             bool
+	}{
+		{"canonical", canonical, canonical, true},
+		{"one padding character", canonical + "=", canonical, true},
+		{"standard alphabet", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw+cM", canonical, true},
+		{"standard alphabet and padding", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw+cM=", canonical, true},
+		{"two padding characters", canonical + "==", "", false},
+		{"too short", "abc", "", false},
+		{"not base64", strings.Repeat("!", 43), "", false},
+		{"empty", "", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := NormalizeChallenge(tt.in)
+		if ok != tt.ok || (ok && got != tt.want) {
+			t.Errorf("%s: NormalizeChallenge = %q, %v; want %q, %v", tt.name, got, ok, tt.want, tt.ok)
+		}
+	}
+	// The normalized form verifies exactly like the canonical one.
+	if n, ok := NormalizeChallenge(canonical + "="); !ok || !VerifyS256(testVerifier, n) {
+		t.Error("a normalized challenge does not verify")
+	}
+}
+
+func TestValidAssistantState(t *testing.T) {
+	tests := map[string]bool{
+		"":                                       false,
+		"abc":                                    true,
+		"a b":                                    true,
+		"a\x01b":                                 false,
+		"grün":                                   false,
+		strings.Repeat("s", maxAssistantState):   true,
+		strings.Repeat("s", maxAssistantState+1): false,
+	}
+	for in, want := range tests {
+		if got := ValidAssistantState(in); got != want {
+			t.Errorf("ValidAssistantState(%.20q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestParseKIDAndSelect(t *testing.T) {
 	tests := []struct {
 		kid     string

@@ -38,6 +38,43 @@ func ValidChallenge(c string) bool {
 	return ok && len(b) == sha256.Size
 }
 
+// NormalizeChallenge brings a code_challenge as an assistant sends it into the canonical form
+// of RFC 7636 (base64url, no padding) and reports whether the result is a valid S256 challenge.
+// It accepts the standard base64 alphabet and one trailing "=" as well: both encode the same 32
+// bytes, so the later VerifyS256 against the verifier is exactly as strict as before.
+func NormalizeChallenge(c string) (string, bool) {
+	if len(c) == challengeLen+1 && c[challengeLen] == '=' {
+		c = c[:challengeLen]
+	}
+	b := []byte(c)
+	for i, ch := range b {
+		switch ch {
+		case '+':
+			b[i] = '-'
+		case '/':
+			b[i] = '_'
+		}
+	}
+	n := string(b)
+	return n, ValidChallenge(n)
+}
+
+// ValidAssistantState reports whether the assistant's state parameter can be sealed and echoed:
+// 1 to maxAssistantState characters of printable ASCII, the space included. A space is what a
+// literal "+" in a query string decodes to; echoing it back encodes it as "+" again, so the
+// assistant receives its state unchanged.
+func ValidAssistantState(s string) bool {
+	if s == "" || len(s) > maxAssistantState {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidVerifier reports whether v is a code verifier of RFC 7636: 43..128 characters of
 // [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~".
 func ValidVerifier(v string) bool {

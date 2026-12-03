@@ -55,11 +55,13 @@ func (s *Service) checkParams(q url.Values) (AuthParams, int, *Result) {
 	if !validState(state) {
 		state = ""
 	}
+	challenge, challengeOK := core.NormalizeChallenge(p.CodeChallenge)
+	p.CodeChallenge = challenge
 	switch {
 	case p.ResponseType != responseTypeCode:
 		r := redirect(ports.StatusFound, assistantRedirect(p.RedirectURI, url.Values{"error": {errUnsupportedResp}}, state))
 		return AuthParams{}, 0, &r
-	case state == "", p.CodeChallengeMethod != core.PKCEMethodS256, !core.ValidChallenge(p.CodeChallenge):
+	case state == "", p.CodeChallengeMethod != core.PKCEMethodS256, !challengeOK:
 		r := redirect(ports.StatusFound, assistantRedirect(p.RedirectURI, url.Values{"error": {errInvalidRequest}}, state))
 		return AuthParams{}, 0, &r
 	}
@@ -68,15 +70,7 @@ func (s *Service) checkParams(q url.Values) (AuthParams, int, *Result) {
 
 // validState reports whether the assistant's state can be sealed and echoed.
 func validState(s string) bool {
-	if s == "" || len(s) > maxAssistantState {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '!' || s[i] > '~' {
-			return false
-		}
-	}
-	return true
+	return len(s) <= maxAssistantState && core.ValidAssistantState(s)
 }
 
 // assistantRedirect adds values and the state to one of the profile's redirect URIs, which
