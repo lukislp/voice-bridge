@@ -3,28 +3,36 @@ name: Deploy infra
 # Plans and applies the OpenTofu configuration of one app in AWS. Manual only:
 # it never runs on a pull request or a push.
 #
-# Inert until the owner configures the GitHub environment `production`
-# (docs/ops/aws-setup.md): both jobs refuse to start while its variables are
-# missing. Both jobs run in that environment, so each needs the required
-# reviewer's approval: the first approves the plan to be computed, the second
-# approves applying the saved plan after the reviewer has read it.
+# Two jobs, two roles, two environments (docs/ops/aws-setup.md):
+#   plan   runs in the environment `plan` (no required reviewer, main only) and assumes the READ-ONLY plan
+#          role. It can read what a plan needs and cannot change anything, so it needs no approval.
+#   apply  runs in the environment `production` (required reviewer, main only) and assumes the deploy role,
+#          after the reviewer has read the plan of the first job.
+# The roles are told apart by the environment in the OIDC subject claim; see infra/modules/aws-app-baseline.
 #
-# Environment variables (not secrets; nothing here is sensitive):
-#   AWS_DEPLOY_ROLE_ARN   role created by the bootstrap
+# Inert until the owner configures both environments and the repository variables (docs/ops/aws-setup.md):
+# the jobs refuse to start while a variable is missing.
+#
+# Repository variables (not secrets; nothing here is sensitive, but the account id is kept out of the repository
+# and masked in the logs):
 #   AWS_REGION            region of the state bucket (eu-west-1)
 #   TF_STATE_BUCKET       state bucket created by the bootstrap
-#   TF_VAR_account_id     AWS account id
+#   TF_VAR_account_id     AWS account id (12 digits); masked in every job before anything else runs
 #   TF_VAR_profile_path   where the profile lies in the package, for example /var/task/profiles/APP.json
 #   TF_VAR_link_host      host name of the account-linking endpoints (the Cloudflare Worker's host)
 #   TF_VAR_skill_id       id of the skill the skill function accepts (amzn1.ask.skill.<uuid>, public)
 #   TF_VAR_skill_reserved_concurrency, TF_VAR_link_reserved_concurrency   optional; unset means none
-# Environment secret (optional; the repository and its logs are public):
-#   ALARM_EMAIL                  optional; address of the alarm e-mail subscription (TF_VAR_alarm_email,
-#                                sensitive: plans show it as a sensitive value); empty creates no subscription
-# Environment secret (required):
-#   PLAN_ENCRYPTION_PASSPHRASE   24 or more letters and digits; encrypts the saved plan artifact. Always
+# Environment variables, one per environment (an environment variable of the same name would override a
+# repository one, so none of the above is set per environment):
+#   AWS_PLAN_ROLE_ARN     in `plan`: the read-only role created by the bootstrap
+#   AWS_DEPLOY_ROLE_ARN   in `production`: the deploy role created by the bootstrap
+# Environment secrets, set in BOTH environments (the plan job encrypts the saved plan, the apply job decrypts it,
+# and the repository and its logs are public):
+#   PLAN_ENCRYPTION_PASSPHRASE   required; 24 or more letters and digits; encrypts the saved plan artifact. Always
 #                                required, with or without ALARM_EMAIL: the plan holds every variable value
 #                                and is uploaded to a public repository. The plan job fails without it.
+#   ALARM_EMAIL                  optional; address of the alarm e-mail subscription (TF_VAR_alarm_email,
+#                                sensitive: plans show it as a sensitive value); empty creates no subscription
 
 on:
   workflow_dispatch:
@@ -65,7 +73,7 @@ jobs:
     if: github.repository == 'lukislp/voice-bridge' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: production
+    environment: plan # read-only role, no reviewer: a plan changes nothing
     permissions:
       contents: read
       id-token: write # request the OIDC token; grants no resource access by itself
@@ -104,9 +112,19 @@ jobs:
             iam.amazonaws.com:443
             monitoring.eu-west-1.amazonaws.com:443
             sns.eu-west-1.amazonaws.com:443
+      # The account id is not a secret for AWS, but this repository and its logs are public: keep it out of them.
+      # A variable is not masked by GitHub, so mask it here, before any step can print it (role ARNs contain it).
+      - name: Mask the account id
+        env:
+          ACCOUNT: ${{ vars.TF_VAR_account_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ACCOUNT" ]; then
+            echo "::add-mask::$ACCOUNT"
+          fi
       - name: Refuse to run before the environment is configured
         env:
-          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          ROLE: ${{ vars.AWS_PLAN_ROLE_ARN }}
           REGION: ${{ vars.AWS_REGION }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           ACCOUNT: ${{ vars.TF_VAR_account_id }}
@@ -118,10 +136,14 @@ jobs:
           missing=0
           for name in ROLE REGION BUCKET ACCOUNT PROFILE_PATH LINK_HOST SKILL_ID; do
             if [ -z "${!name}" ]; then
-              echo "::error::environment variable for $name is not set in the production environment"
+              echo "::error::the variable for $name is not set (AWS_PLAN_ROLE_ARN belongs to the plan environment, the others to the repository)"
               missing=1
             fi
           done
+          if ! [[ "$ACCOUNT" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::TF_VAR_account_id must be the 12 digits of the AWS account id"
+            missing=1
+          fi
           if [ "$REGION" != "eu-west-1" ]; then
             echo "::error::AWS_REGION must be eu-west-1 (ADR 0001, section 1)"
             missing=1
@@ -226,7 +248,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }} # read-only
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: deploy-infra-plan
 
@@ -239,8 +261,11 @@ jobs:
             -backend-config="bucket=$BUCKET" \
             -backend-config="region=$REGION" \
             -backend-config="key=live/$APP/terraform.tfstate"
+      # -lock=false: the native S3 lock is a PutObject and DeleteObject of the .tflock object, and the plan role may
+      # write no object at all. A plan writes no state; one deploy per app runs at a time (concurrency group above);
+      # and the apply refuses a saved plan whose state changed since it was computed (and takes the lock itself).
       - name: Plan
-        run: tofu -chdir="infra/live/$APP" plan -input=false -lock-timeout=60s -out="$GITHUB_WORKSPACE/.deploy/tfplan"
+        run: tofu -chdir="infra/live/$APP" plan -input=false -lock=false -out="$GITHUB_WORKSPACE/.deploy/tfplan"
       - name: Show the plan for the reviewer
         run: tofu -chdir="infra/live/$APP" show -no-color "$GITHUB_WORKSPACE/.deploy/tfplan"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -257,7 +282,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: production # second approval, after the plan has been read
+    environment: production # the one approval, after the plan has been read; deploy role
     permissions:
       contents: read
       id-token: write
@@ -291,6 +316,15 @@ jobs:
             iam.amazonaws.com:443
             monitoring.eu-west-1.amazonaws.com:443
             sns.eu-west-1.amazonaws.com:443
+      # See the plan job: the account id is masked before any step can print it.
+      - name: Mask the account id
+        env:
+          ACCOUNT: ${{ vars.TF_VAR_account_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ACCOUNT" ]; then
+            echo "::add-mask::$ACCOUNT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -326,7 +360,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }} # the only job that may change anything
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: deploy-infra-apply
       - name: Init

@@ -13,7 +13,9 @@
 #  - a second region (a provider alias, any region name other than eu-west-1 on any
 #    line, or a wildcard region in a regional ARN);
 #  - a budget or an OIDC provider resource (both belong to the sibling project);
-#  - an app name in a module or in the bootstrap.
+#  - an app name in a module or in the bootstrap;
+#  - a 12-digit AWS account id in any tracked file, other than an obvious placeholder (the account id is a
+#    repository variable, never part of the public repository).
 # Usage: infra/scripts/check-forbidden.sh [infra-dir]
 set -euo pipefail
 
@@ -101,7 +103,43 @@ if [ "${#scan_dirs[@]}" -gt 0 ] && grep -rniE --include='*.tf' 'studyatrium|stud
   status=1
 fi
 
+# The AWS account id stays out of the repository. AWS does not treat it as a secret, but this repository is public
+# and the id is supplied at run time (the repository variable TF_VAR_account_id, masked in the workflow logs).
+# Every tracked file of the repository is read when the check runs inside a git work tree (the self-test trees
+# are plain directories and are read whole). A 12-digit number that stands alone, as in an ARN or after
+# account_id =, must be one of the obvious placeholders below or a public AWS-owned id. The id found is never
+# printed, only where it is.
+#   753240598075  the official Lambda Web Adapter layer publisher (a public AWS-owned account)
+allowed_account_ids=" 000000000000 111111111111 123456789012 999999999999 753240598075 "
+# Exactly 12 digits that touch no letter, digit, underscore or hyphen (so not a hash, a UUID or an identifier) and
+# are not the start of a decimal fraction or a timestamp such as 202601010000.00. Lookarounds, so two ids that
+# are one space apart are both found.
+account_id_pattern='(?<![0-9A-Za-z_-])[0-9]{12}(?![0-9A-Za-z_-])(?!\.[0-9])'
+# Output lines are "path:line:digits" with a path relative to the scanned root, so the path holds no colon.
+account_hits="$(
+  if top="$(git -C "$root" rev-parse --show-toplevel 2> /dev/null)"; then
+    cd "$top" && git ls-files -z | xargs -0 -r grep -IPnoH -e "$account_id_pattern" || true
+  else
+    cd "$root" && find . -type f -print0 | xargs -0 -r grep -IPnoH -e "$account_id_pattern" || true
+  fi
+)"
+account_bad=0
+while IFS=: read -r path line id; do
+  [ -n "$id" ] || continue
+  case "$allowed_account_ids" in
+    *" $id "*) ;;
+    *)
+      echo "$path:$line: a 12-digit AWS account id (value not shown)"
+      account_bad=1
+      ;;
+  esac
+done <<< "$account_hits"
+if [ "$account_bad" -ne 0 ]; then
+  status=1
+  echo "::error::an AWS account id that is not a placeholder is in a tracked file (see above); keep it in the repository variable TF_VAR_account_id and in files outside the repository"
+fi
+
 if [ "$status" -eq 0 ]; then
-  echo "no forbidden resource, data source, attachment, open URL, second region or app name found"
+  echo "no forbidden resource, data source, attachment, open URL, second region, app name or AWS account id found"
 fi
 exit "$status"

@@ -11,10 +11,14 @@ on:
     paths:
       - "infra/**"
       - ".github/workflows/infra.yml"
+      - ".github/workflows/deploy-infra.yml"
+      - "docs/**"
   pull_request:
     paths:
       - "infra/**"
       - ".github/workflows/infra.yml"
+      - ".github/workflows/deploy-infra.yml"
+      - "docs/**"
   workflow_dispatch:
 
 # A newer push to the same PR or branch supersedes the running check.
@@ -78,8 +82,13 @@ jobs:
 
       - name: The forbidden-code check refuses what it claims to refuse
         run: bash infra/scripts/check-forbidden-selftest.sh
-      - name: No forbidden resource, data source, open URL, second region or app name
+      - name: No forbidden resource, data source, open URL, second region, app name or AWS account id
         run: bash infra/scripts/check-forbidden.sh
+
+      - name: The workflow check refuses what it claims to refuse
+        run: bash infra/scripts/check-workflow-roles-selftest.sh
+      - name: Plan job uses the read-only role, apply job the deploy role, both mask the account id
+        run: bash infra/scripts/check-workflow-roles.sh
 
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:

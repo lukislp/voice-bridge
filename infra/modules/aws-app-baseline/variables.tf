@@ -90,6 +90,22 @@ variable "github_environment" {
   }
 }
 
+variable "github_plan_environment" {
+  description = "Name of the GitHub environment (no required reviewer, main only) the read-only plan job runs in. Its subject is the only one the plan role trusts. Must differ from github_environment, or the plan job could assume the deploy role."
+  type        = string
+  default     = "plan"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+$", var.github_plan_environment))
+    error_message = "github_plan_environment must be a plain environment name without wildcards or colons."
+  }
+
+  validation {
+    condition     = var.github_plan_environment != var.github_environment
+    error_message = "github_plan_environment must differ from github_environment: the two roles are told apart by the environment in the subject claim."
+  }
+}
+
 variable "state_bucket_name" {
   description = "Globally unique name of the S3 bucket for the OpenTofu state of this repository."
   type        = string
@@ -101,7 +117,7 @@ variable "state_bucket_name" {
 }
 
 variable "state_access_principal_arns" {
-  description = "IAM principals (besides the deploy role) that may read the state bucket, for example the owner's admin role for recovery. Everyone else is denied by the bucket policy, so include at least the identity that runs the bootstrap."
+  description = "IAM principals (besides the deploy role and the plan role) that may read the state bucket, for example the owner's admin role for recovery. Everyone else is denied by the bucket policy, so include at least the identity that runs the bootstrap."
   type        = list(string)
 
   validation {

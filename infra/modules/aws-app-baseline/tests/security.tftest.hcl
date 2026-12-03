@@ -25,6 +25,14 @@ mock_provider "aws" {
   }
 }
 
+# The mock gives every role the deploy role's ARN; the plan role gets its own so the tests can tell them apart.
+override_resource {
+  target = aws_iam_role.plan
+  values = {
+    arn = "arn:aws:iam::123456789012:role/voice-bridge-plan"
+  }
+}
+
 variables {
   account_id                  = "123456789012"
   region                      = "eu-west-1"
@@ -500,10 +508,10 @@ run "state_bucket_is_readable_only_by_deploy_role_and_named_principals_over_tls"
   assert {
     condition = anytrue([
       for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement :
-      s.Effect == "Deny" && toset(s.Condition.StringNotEquals["aws:PrincipalArn"]) == toset([aws_iam_role.deploy.arn, "arn:aws:iam::123456789012:role/owner-admin"])
+      s.Effect == "Deny" && toset(s.Condition.StringNotEquals["aws:PrincipalArn"]) == toset([aws_iam_role.deploy.arn, aws_iam_role.plan.arn, "arn:aws:iam::123456789012:role/owner-admin"])
       if can(s.Condition.StringNotEquals)
     ])
-    error_message = "Everyone except the deploy role and the named principals must be denied."
+    error_message = "Everyone except the deploy role, the plan role and the named principals must be denied."
   }
 }
 
@@ -824,4 +832,202 @@ run "the_name_prefix_is_validated" {
   }
 
   expect_failures = [var.name_prefix]
+}
+
+run "plan_role_trust_is_pinned_to_the_plan_environment_and_differs_from_the_deploy_trust" {
+  command = apply
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner@155678024/example-repo@1476774620:environment:plan"
+      && jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
+    )
+    error_message = "The plan trust must pin the immutable subject (owner id, repository id, environment plan) and the audience."
+  }
+  assert {
+    condition     = toset(keys(jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition)) == toset(["StringEquals"]) && toset(keys(jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals)) == toset(["token.actions.githubusercontent.com:sub", "token.actions.githubusercontent.com:aud"])
+    error_message = "The plan trust must hold exactly the subject and audience conditions, compared with StringEquals. In particular there is no pull_request or branch subject: nothing plans on a pull request."
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role.plan.assume_role_policy).Statement) == 1
+      && jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Action == "sts:AssumeRoleWithWebIdentity"
+      && jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Principal.Federated == data.aws_iam_openid_connect_provider.github.arn
+    )
+    error_message = "The plan role must be assumable only through web identity from the GitHub provider, by one statement."
+  }
+  assert {
+    condition     = alltrue([for k, v in jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals : v != "" && !can(regex("\\*", v))])
+    error_message = "Plan trust conditions must be exact values, no wildcard and no empty value."
+  }
+  assert {
+    condition     = jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] != jsondecode(aws_iam_role.deploy.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]
+    error_message = "The plan job and the apply job must be told apart by their environment: the plan trust must differ from the deploy trust."
+  }
+  assert {
+    condition     = aws_iam_role.plan.name == "voice-bridge-plan" && output.plan_role_arn == "arn:aws:iam::123456789012:role/voice-bridge-plan"
+    error_message = "The plan role is PREFIX-plan and its ARN is an output."
+  }
+  assert {
+    condition     = aws_iam_role.plan.permissions_boundary == null
+    error_message = "The plan role carries no boundary: it has no write to bound, and the execution boundary would only mislead."
+  }
+}
+
+run "plan_role_environment_can_be_renamed" {
+  command = apply
+
+  variables {
+    github_plan_environment = "plan-ci"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:example-owner@155678024/example-repo@1476774620:environment:plan-ci"
+    error_message = "The plan environment name comes from the variable."
+  }
+}
+
+run "plan_environment_must_differ_from_the_deploy_environment" {
+  command = plan
+
+  variables {
+    github_plan_environment = "production"
+  }
+
+  expect_failures = [var.github_plan_environment]
+}
+
+run "plan_environment_must_be_a_plain_name" {
+  command = plan
+
+  variables {
+    github_plan_environment = "plan:*"
+  }
+
+  expect_failures = [var.github_plan_environment]
+}
+
+run "plan_role_has_no_write_action_only_gets_lists_and_describes" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      alltrue([for a in flatten([s.Action]) : can(regex("^(s3|lambda|iam|cloudwatch|sns):(Get|List|Describe)[A-Za-z]*$", a))])
+      if s.Effect == "Allow"
+    ])
+    error_message = "Every Allow of the plan role must be a Get, List or Describe call of s3, lambda, iam, cloudwatch or sns. No write, no ssm, no kms, no sts."
+  }
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement : flatten([s.Action]) if s.Effect == "Allow"
+    ])) == toset(["s3:ListBucket", "s3:GetObject", "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:GetFunctionCodeSigningConfig", "lambda:GetFunctionConcurrency", "lambda:GetFunctionUrlConfig", "lambda:GetFunctionRecursionConfig", "lambda:GetRuntimeManagementConfig", "lambda:ListVersionsByFunction", "lambda:GetPolicy", "lambda:ListTags", "iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole", "iam:ListRoleTags", "iam:GetUser", "iam:GetUserPolicy", "iam:ListUserPolicies", "iam:ListAttachedUserPolicies", "iam:ListGroupsForUser", "iam:ListUserTags", "cloudwatch:ListTagsForResource", "cloudwatch:DescribeAlarms", "cloudwatch:GetDashboard", "sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:GetSubscriptionAttributes", "sns:ListSubscriptionsByTopic"])
+    error_message = "The plan role's Allow set is pinned. Adding an action is a deliberate change of this test, in the same pull request."
+  }
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      anytrue([for a in flatten([s.Action]) : can(regex("^[a-z0-9]+:(Put|Create|Delete|Update|Tag|Untag|Attach|Detach|Add|Remove|Set|Pass|Assume|Invoke|Publish|Subscribe|Unsubscribe|Decrypt|Encrypt)", a))])
+      if s.Effect == "Allow"
+    ])
+    error_message = "No Allow of the plan role may name a verb that changes, passes, assumes, invokes or decrypts anything."
+  }
+}
+
+run "plan_role_cannot_pass_roles_read_keys_assume_roles_or_write_state" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Deny" && s.Action == ["iam:PassRole"] && s.Resource == "*"
+    ])
+    error_message = "The plan role must be denied iam:PassRole on every resource."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Deny"
+      && toset(flatten([s.Action])) == toset(["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"])
+      && toset(flatten([s.Resource])) == toset(["arn:aws:ssm:eu-west-1:123456789012:parameter/voice-bridge", "arn:aws:ssm:eu-west-1:123456789012:parameter/voice-bridge/*"])
+    ])
+    error_message = "The plan role must be explicitly denied ssm:GetParameter* on the key path prefix and below."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Deny" && flatten([s.Action]) == ["kms:Decrypt"] && try(s.Condition.StringLike["kms:ViaService"] == "ssm.*.amazonaws.com", false)
+    ])
+    error_message = "The plan role must be explicitly denied kms:Decrypt through SSM."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Deny" && s.Action == ["sts:AssumeRole"] && s.Resource == "arn:aws:iam::123456789012:role/voice-bridge-*"
+    ])
+    error_message = "The plan role must be denied sts:AssumeRole on every role of the prefix."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Deny" && s.Resource == "arn:aws:s3:::example-state-bucket/*"
+      && alltrue([for a in ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"] : contains(flatten([s.Action]), a)])
+    ])
+    error_message = "The plan role must be explicitly denied every write to the state bucket, the .tflock object included (the plan runs with -lock=false)."
+  }
+}
+
+run "plan_role_reads_the_live_state_only_and_stays_on_the_prefix" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Allow" && s.Action == ["s3:GetObject"] && s.Resource == "arn:aws:s3:::example-state-bucket/live/*"
+    ])
+    error_message = "State may be read under live/ only, never the bootstrap state."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      s.Effect == "Allow" && s.Action == ["s3:ListBucket"] && s.Resource == "arn:aws:s3:::example-state-bucket"
+    ])
+    error_message = "Listing is allowed on the state bucket itself."
+  }
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      alltrue([for r in flatten([s.Resource]) : r != "*"])
+      if s.Effect == "Allow" && s.Sid != "DescribeAlarms"
+    ])
+    error_message = "Only DescribeAlarms (no resource-level support) may use the wildcard resource in an Allow."
+  }
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.plan.policy).Statement :
+      alltrue([
+        for r in flatten([s.Resource]) :
+        can(regex("^arn:aws:(lambda|sns|cloudwatch):eu-west-1:123456789012:", r))
+        || startswith(r, "arn:aws:cloudwatch::123456789012:dashboard/voice-bridge-")
+        || startswith(r, "arn:aws:iam::123456789012:role/voice-bridge-")
+        || startswith(r, "arn:aws:iam::123456789012:user/voice-bridge-")
+        || startswith(r, "arn:aws:s3:::example-state-bucket")
+      ])
+      if s.Effect == "Allow" && s.Sid != "DescribeAlarms"
+    ])
+    error_message = "Every Allow resource of the plan role belongs to this repository: its prefix in the one region and account, or its state bucket."
+  }
+}
+
+run "deploy_role_cannot_modify_the_plan_role" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Deny" && s.Resource == aws_iam_role.plan.arn
+      && alltrue([for a in ["iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:UpdateAssumeRolePolicy", "iam:UpdateRole", "iam:DeleteRole", "iam:TagRole", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary"] : contains(flatten([s.Action]), a)])
+    ])
+    error_message = "The deploy role must be explicitly denied every IAM mutation of the plan role: the guard that proves a plan harmless must not be editable by the role that applies."
+  }
 }
