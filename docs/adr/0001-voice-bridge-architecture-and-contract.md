@@ -514,10 +514,7 @@ later whether a shared module is worth it.
 | --- | --- |
 | Functions | Two per instance: `voice-bridge-<app>-skill` (Alexa trigger only, no URL) and `voice-bridge-<app>-link` (function URL). Same zip, `provided.al2023`, arm64, the binary `bootstrap` built from `cmd/<app>`, the mode chosen by an environment variable. Runtime adapter: the Lambda Web Adapter layer as in push-relay, with the Alexa event on its pass-through path (decision Q10). Memory 128 MB; timeout 7 s (skill) and 5 s (link). |
 | Entry | Skill: the Alexa trigger with `event_source_token`. Link: function URL with `AWS_IAM`, invoked only by the Worker's IAM user (`lambda:InvokedViaFunctionUrl`). |
-| Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (decision Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. The Worker builds the
-request headers to the function from scratch: `content-type` on POST routes, `X-VB-Client-Authorization`
-on `POST /oauth/token` (section 6, step 7), the `__Host-vb_bind` cookie on `GET /oauth/callback` only
-(step 6), and the signer's headers; nothing else of the client's is forwarded. Port 443 and a publicly trusted certificate, as Amazon requires. |
+| Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (decision Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. The Worker builds the request headers to the function from scratch: `content-type` on POST routes, `X-VB-Client-Authorization` on `POST /oauth/token` (section 6, step 7), the `__Host-vb_bind` cookie on `GET /oauth/callback` only (step 6), and the signer's headers; nothing else of the client's is forwarded. Port 443 and a publicly trusted certificate, as Amazon requires. |
 | Roles | One execution role per function under a `voice-bridge-*` permission boundary; SSM read on its own key paths only; `logs:*` denied. |
 | Keys | SSM `SecureString` under the AWS-managed key, `/voice-bridge/<app>/...`; values never in OpenTofu. |
 | Concurrency | Reserved concurrency of a few executions per function if the account quota allows; otherwise none and the throttle metric on the dashboard. |
