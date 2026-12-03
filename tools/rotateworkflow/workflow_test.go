@@ -44,10 +44,20 @@ func TestNoForbiddenConstruct(t *testing.T) {
 		"GITHUB_ENV",         // nothing is handed to later steps through the environment file
 		"pull_request",       // never on a pull request
 		"push:",              // never on a push
-		"secrets.",           // the rotation needs no secret: its only credential is the OIDC login
 	} {
 		if strings.Contains(src, bad) {
 			t.Errorf("rotate-keys.yml must not contain %q", bad)
+		}
+	}
+}
+
+// TestOnlyTheRoleSecret allows exactly one secret: the role ARN, a secret only so that GitHub masks
+// the account id inside it from the first log line on. The rotation's credential stays the OIDC login.
+func TestOnlyTheRoleSecret(t *testing.T) {
+	src := code(readWorkflow(t))
+	for _, m := range regexp.MustCompile(`secrets\.[A-Za-z0-9_]*`).FindAllString(src, -1) {
+		if m != "secrets.AWS_ROTATION_ROLE_ARN" {
+			t.Errorf("rotate-keys.yml may reference no secret but AWS_ROTATION_ROLE_ARN, found %q", m)
 		}
 	}
 }
@@ -77,7 +87,7 @@ func TestGuards(t *testing.T) {
 		"github.repository == 'lukislp/voice-bridge'",
 		"id-token: write",
 		"egress-policy: block",
-		"role-to-assume: ${{ vars.AWS_ROTATION_ROLE_ARN }}",
+		"role-to-assume: ${{ secrets.AWS_ROTATION_ROLE_ARN }}",
 		"-dry-run=\"$DRY_RUN\"",
 		"ENABLED: ${{ vars.ROTATION_SCHEDULE_ENABLED }}",
 		`if [ "$ENABLED" != true ]`,

@@ -14,7 +14,8 @@ name: Rotate keys
 #   ROTATION_SCHEDULE_ENABLED  `true` lets the schedule act; anything else (or unset) skips scheduled runs
 #   ROTATION_APPS              JSON list of app ids for scheduled runs, for example ["studyatrium"]
 # Environment `rotation-<app>` (only `main` may use it, no required reviewer):
-#   variable   AWS_ROTATION_ROLE_ARN   role created by the bootstrap (output rotation_role_arns)
+#   secret     AWS_ROTATION_ROLE_ARN   role created by the bootstrap (output rotation_role_arns); a secret only so
+#                                      that GitHub masks the account id in it from the first log line on
 # The repository and its logs are public: the tool prints no key value, and this file uploads no
 # artifact, enables no shell trace and writes nothing to GITHUB_ENV (tools/rotateworkflow tests it).
 on:
@@ -127,7 +128,7 @@ jobs:
       DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
       FORCE: ${{ inputs.force || 'none' }}
       LEAD_HOURS: ${{ inputs.lead_hours || '72' }}
-      ROLE_ARN: ${{ vars.AWS_ROTATION_ROLE_ARN }}
+      ROLE_ARN: ${{ secrets.AWS_ROTATION_ROLE_ARN }}
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -162,7 +163,7 @@ jobs:
           if ! [[ "$LEAD_HOURS" =~ ^[0-9]{1,3}$ ]] || [ "$((10#$LEAD_HOURS))" -lt 2 ] || [ "$((10#$LEAD_HOURS))" -gt 720 ]; then
             fail "lead_hours must be a whole number from 2 to 720"
           fi
-          if [ -z "$ROLE_ARN" ]; then fail "variable AWS_ROTATION_ROLE_ARN is not set in the rotation-$APP environment"; fi
+          if [ -z "$ROLE_ARN" ]; then fail "secret AWS_ROTATION_ROLE_ARN is not set in the rotation-$APP environment"; fi
           if [ -n "$ROLE_ARN" ] && ! [[ "$ROLE_ARN" =~ ^arn:aws:iam::[0-9]{12}:role/.+$ ]]; then
             fail "AWS_ROTATION_ROLE_ARN is not a role ARN"
           fi
@@ -199,7 +200,7 @@ jobs:
         id: aws
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ vars.AWS_ROTATION_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROTATION_ROLE_ARN }}
           aws-region: eu-west-1
           role-session-name: rotate-keys
 

@@ -426,7 +426,8 @@ Steps, in this order. Do them after the first key set of each type exists (secti
    section 3. The plan should add the role and its policy and change only `aws_iam_role_policy.deploy` (the new deny
    on the rotation role). Note the output `rotation_role_arns`.
 2. **Create the GitHub environment** `rotation-APP`, limited to `main`, without a required reviewer, and give it the
-   role ARN (it is not a secret; the account id is masked in the logs by the workflow's login step):
+   role ARN as an environment **secret**. It is not sensitive, but a variable would be printed in the header of every
+   step before anything can mask it, and it contains the account id:
 
    ```sh
    gh api -X PUT repos/lukislp/voice-bridge/environments/rotation-studyatrium --input - <<'JSON'
@@ -434,7 +435,7 @@ Steps, in this order. Do them after the first key set of each type exists (secti
    JSON
    gh api -X POST repos/lukislp/voice-bridge/environments/rotation-studyatrium/deployment-branch-policies \
      -f name=main -f type=branch
-   gh variable set AWS_ROTATION_ROLE_ARN --env rotation-studyatrium --body "<rotation_role_arns[studyatrium]>"
+   gh secret set AWS_ROTATION_ROLE_ARN --env rotation-studyatrium --body "<rotation_role_arns[studyatrium]>"
    gh variable set ROTATION_APPS --body '["studyatrium"]'
    ```
 
