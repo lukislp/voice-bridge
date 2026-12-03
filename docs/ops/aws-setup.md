@@ -446,8 +446,9 @@ Steps, in this order. Do them after the first key set of each type exists (secti
    activation hour run the dry run again: the new kid is the current one. A day later retire the old link kid by hand:
    the schedule is switched on only in step 6, so nothing does it yet. Run `Rotate keys` again by manual dispatch with
    `dry_run` off and `force` `none` (the planner deletes the old kid once its successor has been active for a day).
-   Repeat the staging and the checks with `force` `token`. The old token kid stays 372 days after its successor activates, so
-   its retire is not part of this walk-through: after step 6 the daily schedule deletes it when the time comes.
+   Repeat the staging and the checks with `force` `token`. The old token kid stays 372 days after its successor
+   activates, so its retire is not part of this walk-through: after step 6 the daily schedule deletes it when the time
+   comes.
 5. **Record the two points that this runbook cannot verify from the outside** (they decide whether the role needs one
    more permission): that `PutParameter` of a `SecureString` under the AWS-managed key `alias/aws/ssm` works without an
    identity-policy `kms:Encrypt` (if the run fails with an access denied on the write, add `kms:Encrypt` with
