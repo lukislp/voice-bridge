@@ -19,6 +19,10 @@ export interface Route {
   form: boolean;
   /** Whether the incoming `Authorization` header (Alexa's client credentials) moves to the function. */
   clientAuthorization: boolean;
+  /** Whether the browser-binding cookie `__Host-vb_bind` is forwarded to the function (callback only). */
+  cookieIn: boolean;
+  /** Whether a `Set-Cookie` of the binding cookie may be passed back (authorize form and callback). */
+  cookieOut: boolean;
   limiter: LimiterName | null;
   /** Lower deadline for this route in ms, or null for the configured default. */
   timeoutCapMs: number | null;
@@ -31,7 +35,15 @@ export interface Route {
  */
 export const BODY_CAPS = { authorize: 8 * 1024, token: 4 * 1024, none: 0 } as const;
 
-const BASE = { forwardQuery: false, form: false, clientAuthorization: false, limiter: null, timeoutCapMs: null } as const;
+const BASE = {
+  forwardQuery: false,
+  form: false,
+  clientAuthorization: false,
+  cookieIn: false,
+  cookieOut: false,
+  limiter: null,
+  timeoutCapMs: null,
+} as const;
 
 const AUTHORIZE_PAGE: Route = { ...BASE, id: "authorize_page", method: "GET", maxBodyBytes: 0, forwardQuery: true };
 const AUTHORIZE_SUBMIT: Route = {
@@ -40,9 +52,18 @@ const AUTHORIZE_SUBMIT: Route = {
   method: "POST",
   maxBodyBytes: BODY_CAPS.authorize,
   form: true,
+  cookieOut: true,
   limiter: "authorize",
 };
-const CALLBACK: Route = { ...BASE, id: "callback", method: "GET", maxBodyBytes: 0, forwardQuery: true };
+const CALLBACK: Route = {
+  ...BASE,
+  id: "callback",
+  method: "GET",
+  maxBodyBytes: 0,
+  forwardQuery: true,
+  cookieIn: true,
+  cookieOut: true,
+};
 const TOKEN: Route = {
   ...BASE,
   id: "token",

@@ -1,5 +1,5 @@
 import { declaredLengthExceeds, readCapped } from "./body.js";
-import { buildUpstreamHeaders, pickResponseHeaders } from "./headers.js";
+import { buildUpstreamHeaders, passedSetCookies, pickResponseHeaders } from "./headers.js";
 import { ipLimitKey } from "./limits.js";
 import type { Deps, RateLimiter, UpstreamResult } from "./ports.js";
 import { rateLimited, refuse, toResponse } from "./results.js";
@@ -48,6 +48,11 @@ function functionAnswer(result: Extract<UpstreamResult, { kind: "response" }>, r
   // Nothing the function says is cached unless it says so itself; only the static assets do.
   if (!headers.has("cache-control") && route.id !== "static") {
     headers.set("cache-control", "no-store");
+  }
+  if (route.cookieOut) {
+    for (const cookie of passedSetCookies(result.headers)) {
+      headers.append("set-cookie", cookie);
+    }
   }
   const body = NO_BODY_STATUSES.has(result.status) || result.body.length === 0 ? null : result.body;
   return new Response(body, { status: result.status, headers });

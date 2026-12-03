@@ -57,6 +57,79 @@ export function clientAuthorizationValue(value: string | null): string | null {
   return /^Basic [A-Za-z0-9+/_-]+={0,2}$/i.test(value) ? value : null;
 }
 
+/** The browser-binding cookie against link hijacking. The only cookie that crosses the Worker. */
+export const BINDING_COOKIE_NAME = "__Host-vb_bind";
+
+/** Longest binding value accepted in either direction. */
+export const MAX_BINDING_VALUE_LENGTH = 64;
+
+const BINDING_VALUE = new RegExp(`^[A-Za-z0-9_-]{1,${String(MAX_BINDING_VALUE_LENGTH)}}$`);
+
+/**
+ * Takes the `__Host-vb_bind=<value>` pair out of an incoming `Cookie` header and returns the one-pair
+ * header to forward, or null. Every other cookie is dropped. A value outside base64url or over 64
+ * characters, or a repeated binding cookie, gives null (a repeated one is ambiguous).
+ */
+export function bindingCookieHeader(cookie: string | null): string | null {
+  if (cookie === null || cookie.length > 8192) {
+    return null;
+  }
+  const values: string[] = [];
+  for (const part of cookie.split(";")) {
+    const pair = part.trim();
+    const eq = pair.indexOf("=");
+    if (eq > 0 && pair.slice(0, eq) === BINDING_COOKIE_NAME) {
+      values.push(pair.slice(eq + 1));
+    }
+  }
+  const value = values[0];
+  if (values.length !== 1 || value === undefined || !BINDING_VALUE.test(value)) {
+    return null;
+  }
+  return `${BINDING_COOKIE_NAME}=${value}`;
+}
+
+/**
+ * Whether one `Set-Cookie` value is the binding cookie exactly as the function sets it: the name
+ * `__Host-vb_bind`, a base64url value (empty when the callback clears it), `Secure; HttpOnly;
+ * SameSite=Lax; Path=/`, optionally `Max-Age` and `Expires`, and no `Domain` or any other attribute.
+ */
+export function isBindingSetCookie(value: string): boolean {
+  const [first, ...attributes] = value.split(";").map((part) => part.trim());
+  const eq = (first ?? "").indexOf("=");
+  if (first === undefined || eq < 0 || first.slice(0, eq) !== BINDING_COOKIE_NAME) {
+    return false;
+  }
+  const cookieValue = first.slice(eq + 1);
+  if (cookieValue !== "" && !BINDING_VALUE.test(cookieValue)) {
+    return false;
+  }
+  const seen = new Set<string>();
+  for (const attribute of attributes) {
+    const lower = attribute.toLowerCase();
+    const name = lower.split("=")[0] ?? "";
+    const known =
+      lower === "secure" ||
+      lower === "httponly" ||
+      lower === "samesite=lax" ||
+      lower === "path=/" ||
+      /^max-age=\d{1,10}$/.test(lower) ||
+      (name === "expires" && lower.length > 8 && lower.length < 64);
+    if (!known || seen.has(name)) {
+      return false;
+    }
+    seen.add(name);
+  }
+  return ["secure", "httponly", "samesite", "path"].every((required) => seen.has(required));
+}
+
+/** The `Set-Cookie` values to pass back: the binding cookie only, every other cookie dropped. */
+export function passedSetCookies(source: Headers): string[] {
+  // `Headers.get` would merge several cookies into one string; `getSetCookie` keeps them apart.
+  const values = typeof source.getSetCookie === "function" ? source.getSetCookie() : [];
+  return values.filter(isBindingSetCookie);
+}
+
 export type UpstreamHeaders = { ok: true; headers: Headers } | { ok: false; reason: "unsupported_media_type" };
 
 /**
@@ -76,6 +149,12 @@ export function buildUpstreamHeaders(route: Route, incoming: Headers): UpstreamH
     const moved = clientAuthorizationValue(incoming.get("authorization"));
     if (moved !== null) {
       headers.set(CLIENT_AUTHORIZATION_HEADER, moved);
+    }
+  }
+  if (route.cookieIn) {
+    const bound = bindingCookieHeader(incoming.get("cookie"));
+    if (bound !== null) {
+      headers.set("cookie", bound);
     }
   }
   return { ok: true, headers };

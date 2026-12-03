@@ -48,7 +48,7 @@ with `Allow`. Methods follow ADR section 6.
 - Redirects of the function (the `303` to the user's server, the `302` to Alexa) are returned as they are.
 - Response headers are passed by allow-list: `content-type`, `cache-control`, `pragma`, `location`, `retry-after`,
   `www-authenticate`, `content-security-policy`, `referrer-policy`, `x-content-type-options`, `x-frame-options`,
-  `permissions-policy`, `content-language`. Without a `cache-control` from the function, everything but
+  `permissions-policy`, `content-language`, plus the binding `Set-Cookie` described below. Without a `cache-control` from the function, everything but
   `/static/*` gets `no-store`.
 
 ## Headers: what the function receives
@@ -60,9 +60,10 @@ identifying header of a proxy or of Cloudflare is dropped by default.
 | --- | --- |
 | `content-type: application/x-www-form-urlencoded` | POST routes (normalised: a `charset=utf-8` suffix is dropped) |
 | `x-vb-client-authorization: <value>` | `POST /oauth/token`, when the client sent `Authorization: Basic ...` |
+| `cookie: __Host-vb_bind=<value>` | `GET /oauth/callback` only, when the incoming `Cookie` holds exactly one valid binding cookie (see below) |
 | `host`, `x-amz-date`, `x-amz-content-sha256`, `authorization` (the SigV4 signature) | always, set by the signer |
 
-No client address, `cf-*` header, `x-forwarded-*`, user agent, cookie, referer or language is forwarded. The
+No client address, `cf-*` header, `x-forwarded-*`, user agent, other cookie, referer or language is forwarded. The
 function does not see the client IP; the only place an address is read is the limiter key (below).
 
 ### Contract point with the link function: `X-VB-Client-Authorization`
@@ -82,6 +83,25 @@ SigV4 signature. The ADR and the infra change name no header for this, so this c
   the credentials stay in the form body.
 - Without an `Authorization: Basic` header the function simply receives no such header and decides what an
   absent credential means (`invalid_client`).
+
+### Contract point: the browser-binding cookie `__Host-vb_bind`
+
+The link function binds a linking attempt to the browser that started it (protection against link hijacking).
+It sets the cookie on `POST /oauth/authorize` and reads and clears it on `GET /oauth/callback`. The Worker passes
+exactly this one cookie, nothing else, in both directions:
+
+- **Response, on `POST /oauth/authorize` and `GET /oauth/callback` only:** a `Set-Cookie` is passed only if its
+  name is exactly `__Host-vb_bind`, its value is empty or 1 to 64 base64url characters, and its attributes are
+  `Secure`, `HttpOnly`, `SameSite=Lax` and `Path=/`, optionally `Max-Age` (digits) and `Expires`. A `Domain`, any
+  other `SameSite` or `Path`, a missing required attribute or any unknown attribute (for example `Partitioned`)
+  drops the cookie. The clearing cookie of the callback (`Max-Age=0`, empty value) passes. Every other
+  `Set-Cookie`, and any `Set-Cookie` on another route, is dropped. The Worker reads the cookies with
+  `getSetCookie()`, one by one, because `Headers.get` would merge them.
+- **Request, on `GET /oauth/callback` only:** the function receives a `Cookie` header that holds only
+  `__Host-vb_bind=<value>`, parsed from the incoming `Cookie`; all other cookies are dropped. A value over 64
+  characters or outside base64url, an empty value, or a repeated binding cookie is dropped (no `Cookie` header at
+  all). On every other route no cookie is forwarded. The header is part of the SigV4 signature (the signer signs
+  every header it sends); a test checks `cookie` is in `SignedHeaders`.
 
 ## Secrets
 
