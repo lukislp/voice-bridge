@@ -174,7 +174,7 @@ type LinkState struct {
 }
 
 func (s LinkState) validate() error {
-	if s.AssistantState == "" || len(s.AssistantState) > maxAssistantState || !isPrintableASCII(s.AssistantState, maxAssistantState) ||
+	if !ValidAssistantState(s.AssistantState) ||
 		s.RedirectIndex < 0 || s.RedirectIndex >= MaxRedirectURIs || !ValidChallenge(s.CodeChallenge) || s.Origin.IsZero() ||
 		s.BrowserBinding == [sha256.Size]byte{} {
 		return ErrBadTokenContent

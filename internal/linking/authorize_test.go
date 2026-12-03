@@ -62,8 +62,14 @@ func TestAuthorize(t *testing.T) {
 			testRedirect0 + "?error=unsupported_response_type"},
 		{"missing state", func(q url.Values) { q.Del("state") }, Redirect, 302, ProblemNone,
 			testRedirect0 + "?error=invalid_request"},
-		{"state with a space", func(q url.Values) { q.Set("state", "a b") }, Redirect, 302, ProblemNone,
-			testRedirect0 + "?error=invalid_request"},
+		// A literal "+" in the assistant's query decodes to a space; it is echoed back unchanged.
+		{"state with a space", func(q url.Values) { q.Set("state", "a b") }, ShowAddressPage, 200, ProblemNone, ""},
+		{"challenge with padding", func(q url.Values) { q.Set("code_challenge", testChallenge+"=") }, ShowAddressPage, 200, ProblemNone, ""},
+		{"challenge in the standard alphabet", func(q url.Values) {
+			q.Set("code_challenge", strings.NewReplacer("-", "+", "_", "/").Replace(testChallenge))
+		}, ShowAddressPage, 200, ProblemNone, ""},
+		{"challenge with two padding characters", func(q url.Values) { q.Set("code_challenge", testChallenge+"==") }, Redirect, 302, ProblemNone,
+			testRedirect0 + "?error=invalid_request&state=" + testAssistState},
 		{"state with a control character", func(q url.Values) { q.Set("state", "a\x01b") }, Redirect, 302, ProblemNone,
 			testRedirect0 + "?error=invalid_request"},
 		{"state with non ASCII", func(q url.Values) { q.Set("state", "grün") }, Redirect, 302, ProblemNone,
