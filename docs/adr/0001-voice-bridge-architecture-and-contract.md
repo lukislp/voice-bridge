@@ -324,7 +324,9 @@ key); the bridge's own failures (key source unavailable) are `5xx`, never `inval
 
 Time budget of the token endpoint (Amazon: 4.5 s): Worker and SigV4 about 50 ms, a cold start of a
 Go binary on `provided.al2023` about 100 to 300 ms, key ring read on cold start one SSM call
-(bounded at 1 s), the server calls of step 8 at most 2.5 s. The total stays below 4.5 s, and a
+(bounded at 1 s for a reload; the first load of a fresh instance may take up to 4 s, always within
+the caller's deadline, because 1 s proved too short on a cold function, amendment of 2026-12-03),
+the server calls of step 8 at most 2.5 s. The total stays below 4.5 s, and a
 handler deadline of 4 s answers whatever is ready.
 
 ## 7. Choosing and validating the server address

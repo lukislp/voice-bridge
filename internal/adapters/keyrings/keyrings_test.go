@@ -458,6 +458,62 @@ func TestLoadTimeoutIsHonoured(t *testing.T) {
 	}
 }
 
+// deadlineSource records how much time each call was given.
+type deadlineSource struct {
+	*fakeSource
+	mu    sync.Mutex
+	given []time.Duration
+}
+
+func (d *deadlineSource) Keys(ctx context.Context, keyType string) (map[string][]byte, error) {
+	if dl, ok := ctx.Deadline(); ok {
+		d.mu.Lock()
+		d.given = append(d.given, time.Until(dl))
+		d.mu.Unlock()
+	}
+	return d.fakeSource.Keys(ctx, keyType)
+}
+
+func (d *deadlineSource) last() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.given[len(d.given)-1]
+}
+
+// The first load of a fresh instance has nothing to fall back on and gets FirstLoadTimeout; a
+// reload while a set is held keeps the short configured bound.
+func TestFirstLoadGetsTheLongerTimeout(t *testing.T) {
+	src := &deadlineSource{fakeSource: newSource()}
+	clock := &fakeClock{t: epoch}
+	c := New(src, instance, skillNeed, clock, time.Minute, time.Second)
+
+	if _, err := c.KeySet(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := src.last(); got <= 2*time.Second || got > FirstLoadTimeout {
+		t.Errorf("first load was given %v, want about %v", got, FirstLoadTimeout)
+	}
+
+	clock.Advance(2 * time.Minute)
+	if _, err := c.KeySet(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := src.last(); got > time.Second {
+		t.Errorf("reload was given %v, want at most the configured 1s", got)
+	}
+}
+
+func TestALongerConfiguredTimeoutWinsForTheFirstLoad(t *testing.T) {
+	src := &deadlineSource{fakeSource: newSource()}
+	c := New(src, instance, skillNeed, &fakeClock{t: epoch}, time.Minute, 10*time.Second)
+	if _, err := c.KeySet(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := src.last(); got <= FirstLoadTimeout {
+		t.Errorf("first load was given %v, want the configured 10s", got)
+	}
+}
+
 func TestCallerContextCancelStopsTheLoad(t *testing.T) {
 	src := newSource()
 	src.block = true
