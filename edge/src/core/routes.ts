@@ -6,7 +6,7 @@ import { TOKEN_TIMEOUT_CAP_MS } from "./types.js";
 export type RouteId = "authorize_page" | "authorize_submit" | "callback" | "token" | "static" | "health";
 
 /** Which rate limiting binding counts a route. Null: the route is not counted. */
-export type LimiterName = "authorize" | "token" | "health";
+export type LimiterName = "authorize" | "callback" | "token" | "static" | "health";
 
 export interface Route {
   id: RouteId;
@@ -45,7 +45,14 @@ const BASE = {
   timeoutCapMs: null,
 } as const;
 
-const AUTHORIZE_PAGE: Route = { ...BASE, id: "authorize_page", method: "GET", maxBodyBytes: 0, forwardQuery: true };
+const AUTHORIZE_PAGE: Route = {
+  ...BASE,
+  id: "authorize_page",
+  method: "GET",
+  maxBodyBytes: 0,
+  forwardQuery: true,
+  limiter: "authorize",
+};
 const AUTHORIZE_SUBMIT: Route = {
   ...BASE,
   id: "authorize_submit",
@@ -63,6 +70,7 @@ const CALLBACK: Route = {
   forwardQuery: true,
   cookieIn: true,
   cookieOut: true,
+  limiter: "callback",
 };
 const TOKEN: Route = {
   ...BASE,
@@ -74,11 +82,44 @@ const TOKEN: Route = {
   limiter: "token",
   timeoutCapMs: TOKEN_TIMEOUT_CAP_MS,
 };
-const STATIC: Route = { ...BASE, id: "static", method: "GET", maxBodyBytes: 0 };
+const STATIC: Route = { ...BASE, id: "static", method: "GET", maxBodyBytes: 0, limiter: "static" };
 const HEALTH: Route = { ...BASE, id: "health", method: "GET", maxBodyBytes: 0, limiter: "health" };
 
 /** `/static/` followed by one to three plain segments, as the function's fonts and icon need. */
 const STATIC_PATH = /^\/static\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,2}$/;
+
+/** The exact paths the Worker answers, and the routes (one per method) behind each. */
+const EXACT_PATHS: ReadonlyMap<string, readonly Route[]> = new Map([
+  ["/oauth/authorize", [AUTHORIZE_PAGE, AUTHORIZE_SUBMIT]],
+  ["/oauth/callback", [CALLBACK]],
+  ["/oauth/token", [TOKEN]],
+  ["/healthz", [HEALTH]],
+]);
+
+/** Prefix of the static assets; the Worker narrows it further with STATIC_PATH. */
+export const STATIC_PREFIX = "/static/";
+
+/** One entry of the public surface: a path (or, with `prefix`, a path prefix) and its methods. */
+export interface SurfaceEntry {
+  path: string;
+  prefix: boolean;
+  methods: readonly string[];
+}
+
+/**
+ * Every path and method the Worker answers with anything but 404 or 405, derived from the route
+ * table above. The WAF rule in docs/ops/cloudflare-setup.md is generated from this (core/waf.ts) and
+ * a test fails when the document drifts.
+ */
+export function publicSurface(): SurfaceEntry[] {
+  const entries: SurfaceEntry[] = [...EXACT_PATHS].map(([path, routes]) => ({
+    path,
+    prefix: false,
+    methods: routes.map((route) => route.method),
+  }));
+  entries.push({ path: STATIC_PREFIX, prefix: true, methods: [STATIC.method] });
+  return entries;
+}
 
 export type RouteMatch =
   | { kind: "match"; route: Route; path: string }
@@ -91,25 +132,9 @@ export type RouteMatch =
  * the query string is never part of the decision.
  */
 export function matchRoute(method: string, pathname: string): RouteMatch {
-  let methods: readonly Route[];
-  switch (pathname) {
-    case "/oauth/authorize":
-      methods = [AUTHORIZE_PAGE, AUTHORIZE_SUBMIT];
-      break;
-    case "/oauth/callback":
-      methods = [CALLBACK];
-      break;
-    case "/oauth/token":
-      methods = [TOKEN];
-      break;
-    case "/healthz":
-      methods = [HEALTH];
-      break;
-    default:
-      if (!STATIC_PATH.test(pathname)) {
-        return { kind: "not_found" };
-      }
-      methods = [STATIC];
+  const methods = EXACT_PATHS.get(pathname) ?? (STATIC_PATH.test(pathname) ? [STATIC] : null);
+  if (methods === null) {
+    return { kind: "not_found" };
   }
   const route = methods.find((candidate) => candidate.method === method);
   if (route === undefined) {

@@ -4,6 +4,7 @@ import { createUpstream } from "../src/adapters/upstream.js";
 import type { Env } from "../src/adapters/env.js";
 import { ConfigError, parseConfig } from "../src/core/config.js";
 import { createHandler } from "../src/core/handler.js";
+import { LIMIT_POLICY } from "../src/core/limits.js";
 import worker from "../src/index.js";
 import { checkLogSettings } from "../check/log-settings.mjs";
 import wrangler from "../wrangler.json";
@@ -319,13 +320,20 @@ describe("the wrangler template keeps nothing", () => {
     expect(wrangler.preview_urls).toBe(false);
   });
 
-  it("holds a valid app configuration whose periods match the limiter bindings", () => {
-    const config = parseConfig(wrangler.vars.APP_CONFIG);
-    const periodOf = (name: string) => wrangler.ratelimits.find((entry) => entry.name === name)?.simple.period;
-    expect(periodOf("RL_AUTHORIZE")).toBe(config.limitPeriods.authorize);
-    expect(periodOf("RL_TOKEN")).toBe(config.limitPeriods.token);
-    expect(periodOf("RL_HEALTH")).toBe(config.limitPeriods.health);
-    expect(wrangler.ratelimits).toHaveLength(3);
+  it("holds a valid app configuration", () => {
+    expect(parseConfig(wrangler.vars.APP_CONFIG).region).toBe("eu-west-1");
+  });
+
+  it("declares exactly the limiter bindings of LIMIT_POLICY, with its counts and windows", () => {
+    const declared = wrangler.ratelimits.map((entry) => ({
+      binding: entry.name,
+      limit: entry.simple.limit,
+      periodSeconds: entry.simple.period,
+    }));
+    const policy = Object.values(LIMIT_POLICY);
+    expect(declared).toHaveLength(policy.length);
+    expect(declared).toEqual(expect.arrayContaining(policy));
+    expect(new Set(wrangler.ratelimits.map((entry) => entry.namespace_id)).size).toBe(policy.length);
   });
 
   it("holds no secret value, and the hash secret is never declared in the file", () => {
