@@ -1,5 +1,5 @@
 # Once per repository in an AWS account that already runs other projects: the
-# deploy role of this repository, its permissions boundaries, optional key
+# deploy role and the read-only plan role of this repository, its permissions boundaries, optional key
 # rotation roles and its OpenTofu state bucket. Applied by the owner through
 # infra/bootstrap before remote state exists; see docs/ops/aws-setup.md.
 #
@@ -16,6 +16,14 @@ locals {
 
   # The one subject that may assume the deploy role.
   deploy_subject = "${local.repo_subject_prefix}:environment:${var.github_environment}"
+
+  # The one subject that may assume the read-only plan role: a job in the plan environment, which has no
+  # required reviewer and, like the deploy environment, deploys from main only.
+  plan_subject = "${local.repo_subject_prefix}:environment:${var.github_plan_environment}"
+
+  # The plan role reads the state of the live configurations only (key live/<app>/terraform.tfstate, as the
+  # Deploy infra workflow initialises it), never the optional bootstrap state under bootstrap/.
+  plan_state_objects_arn = "${aws_s3_bucket.state.arn}/live/*"
 
   # Official Lambda Web Adapter layer account. The deploy role may only read
   # layer versions of this publisher, in this region.
@@ -67,6 +75,150 @@ resource "aws_iam_role" "deploy" {
         }
       }
     }]
+  })
+}
+
+# The read-only plan role: what `tofu plan` assumes, so that a plan job (which a reviewer approves nothing for)
+# can never change anything in the account. Only an apply, after the reviewer has read the plan, uses the deploy
+# role. Trust is pinned like the deploy role's, to a different environment (the plan environment), so a job in
+# the production environment cannot use it and a job in the plan environment cannot use the deploy role.
+resource "aws_iam_role" "plan" {
+  name                 = "${var.name_prefix}-plan"
+  description          = "Assumed by GitHub Actions through OIDC to run tofu plan. Read-only: it cannot change anything and cannot read keys."
+  max_session_duration = 3600
+  tags                 = var.tags
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "GitHubActionsOidcPinnedToTheOnePlanSubject"
+      Effect    = "Allow"
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Principal = { Federated = data.aws_iam_openid_connect_provider.github.arn }
+      Condition = {
+        StringEquals = {
+          "${local.oidc_host}:aud" = "sts.amazonaws.com"
+          "${local.oidc_host}:sub" = local.plan_subject
+        }
+      }
+    }]
+  })
+}
+
+# Every Allow is a Get, List or Describe call: the refresh reads that `tofu plan` makes for the resources the
+# modules declare, on this prefix, in this region. Nothing writes, nothing passes a role, nothing reads a key.
+# The state is read, never written: the plan runs with -lock=false, because the native S3 lock is a PutObject
+# and DeleteObject of the .tflock object and this role may write no object at all. That is safe here because a
+# plan writes no state, the workflow runs one deploy per app at a time, and the apply refuses a saved plan whose
+# state changed since it was computed.
+resource "aws_iam_role_policy" "plan" {
+  name = "read-${var.name_prefix}-resources"
+  role = aws_iam_role.plan.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "StateBucketList"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.state.arn
+      },
+      {
+        Sid      = "ReadLiveStateOnly"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = local.plan_state_objects_arn
+      },
+      {
+        Sid    = "ReadOwnFunctions"
+        Effect = "Allow"
+        Action = [
+          "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:GetFunctionCodeSigningConfig",
+          "lambda:GetFunctionConcurrency", "lambda:GetFunctionUrlConfig", "lambda:GetFunctionRecursionConfig",
+          "lambda:GetRuntimeManagementConfig", "lambda:ListVersionsByFunction", "lambda:GetPolicy", "lambda:ListTags",
+        ]
+        Resource = local.function_arns
+      },
+      {
+        Sid    = "ReadOwnRolesAndUsers"
+        Effect = "Allow"
+        Action = [
+          "iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
+          "iam:ListInstanceProfilesForRole", "iam:ListRoleTags",
+          "iam:GetUser", "iam:GetUserPolicy", "iam:ListUserPolicies", "iam:ListAttachedUserPolicies",
+          "iam:ListGroupsForUser", "iam:ListUserTags",
+        ]
+        Resource = [
+          "arn:aws:iam::${var.account_id}:role/${var.name_prefix}-*",
+          "arn:aws:iam::${var.account_id}:user/${var.name_prefix}-*",
+        ]
+      },
+      {
+        Sid      = "ReadOwnAlarms"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:ListTagsForResource"]
+        Resource = "arn:aws:cloudwatch:${var.region}:${var.account_id}:alarm:${var.name_prefix}-*"
+      },
+      {
+        # DescribeAlarms has no resource-level permissions.
+        Sid      = "DescribeAlarms"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:DescribeAlarms"]
+        Resource = "*"
+      },
+      {
+        Sid      = "ReadOwnDashboards"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:GetDashboard"]
+        Resource = "arn:aws:cloudwatch::${var.account_id}:dashboard/${var.name_prefix}-*"
+      },
+      {
+        Sid    = "ReadOwnAlarmTopicsAndSubscriptions"
+        Effect = "Allow"
+        Action = [
+          "sns:GetTopicAttributes", "sns:ListTagsForResource",
+          "sns:GetSubscriptionAttributes", "sns:ListSubscriptionsByTopic",
+        ]
+        Resource = "arn:aws:sns:${var.region}:${var.account_id}:${var.name_prefix}-*"
+      },
+      {
+        # Belt and braces: the Allows above name no write, but an explicit Deny survives any later edit that
+        # adds one by mistake.
+        Sid      = "DenyStateWrites"
+        Effect   = "Deny"
+        Action   = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = "${aws_s3_bucket.state.arn}/*"
+      },
+      {
+        Sid      = "DenyPassingAnyRole"
+        Effect   = "Deny"
+        Action   = ["iam:PassRole"]
+        Resource = "*"
+      },
+      {
+        Sid      = "DenyReadingKeyParameters"
+        Effect   = "Deny"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"]
+        Resource = local.key_path_arns
+      },
+      {
+        Sid      = "DenyDecryptViaSsm"
+        Effect   = "Deny"
+        Action   = ["kms:Decrypt"]
+        Resource = "*"
+        Condition = {
+          StringLike = { "kms:ViaService" = "ssm.*.amazonaws.com" }
+        }
+      },
+      {
+        # The roles of the prefix (execution roles, the deploy role, rotation roles) can read keys or write.
+        Sid      = "DenyAssumingTheRolesOfThePrefix"
+        Effect   = "Deny"
+        Action   = ["sts:AssumeRole"]
+        Resource = "arn:aws:iam::${var.account_id}:role/${var.name_prefix}-*"
+      },
+    ]
   })
 }
 
@@ -316,6 +468,17 @@ resource "aws_iam_role_policy" "deploy" {
         Resource = "*"
       },
       {
+        # The role that proves a plan is harmless must not be editable, or deletable, by the role that applies.
+        Sid    = "DenyChangingThePlanRole"
+        Effect = "Deny"
+        Action = [
+          "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:UpdateAssumeRolePolicy", "iam:UpdateRole",
+          "iam:DeleteRole", "iam:TagRole", "iam:UntagRole", "iam:AttachRolePolicy", "iam:DetachRolePolicy",
+          "iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary",
+        ]
+        Resource = aws_iam_role.plan.arn
+      },
+      {
         # The pipeline must not be able to rewrite its own guards.
         Sid    = "DenyChangingTheDeployRoleItself"
         Effect = "Deny"
@@ -536,7 +699,7 @@ resource "aws_iam_role_policy" "rotate" {
 
 # State bucket. Encrypted with the S3-managed key (no customer-managed KMS key:
 # that would cost money), versioned, private, TLS only, readable by the deploy
-# role and the named recovery principals only.
+# role, the read-only plan role and the named recovery principals only.
 #trivy:ignore:AVD-AWS-0089 Server access logging needs a second bucket with its own lifecycle; the state bucket is already limited to two named principals by its policy, and extra storage is avoided on purpose.
 resource "aws_s3_bucket" "state" {
   bucket = var.state_bucket_name
@@ -615,14 +778,14 @@ resource "aws_s3_bucket_policy" "state" {
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       },
       {
-        Sid       = "DenyEveryoneButDeployRoleAndNamedPrincipals"
+        Sid       = "DenyEveryoneButDeployAndPlanRolesAndNamedPrincipals"
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:*"
         Resource  = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
         Condition = {
           StringNotEquals = {
-            "aws:PrincipalArn" = concat([aws_iam_role.deploy.arn], var.state_access_principal_arns)
+            "aws:PrincipalArn" = concat([aws_iam_role.deploy.arn, aws_iam_role.plan.arn], var.state_access_principal_arns)
           }
         }
       },

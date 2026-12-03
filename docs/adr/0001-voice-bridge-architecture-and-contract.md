@@ -49,7 +49,7 @@ These were decided by the owner on 2026-12-02 and are not reopened here.
 | Server switch | **Default on** on every StudyAtrium server: the server ships the skill's OAuth client built in, behind `Alexa__Enabled` (default `true`), like the push relay switch. The server change is a later phase in `lukislp/studylife`. |
 | Cut-over | Hard cut-over: the new skill goes live, the owner links it, the old skill is switched off, then `studylife-alexa` is archived and removed from the cluster. The old skill only ever had the owner as a user. |
 | Skill name | The public name is decided later; section 15 lists criteria only. |
-| AWS account | The push-relay account (`543101934477`), `eu-west-1`. |
+| AWS account | The push-relay account (its id is a repository variable, never in this repository), `eu-west-1`. |
 
 Evidence from the old skill (owner, 2026-12-02): linking from the Alexa app on the owner's iPhone
 redirected from the bridge's page to the owner's own StudyAtrium server domain, and the owner signed

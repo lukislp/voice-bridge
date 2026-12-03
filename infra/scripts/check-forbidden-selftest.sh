@@ -124,9 +124,37 @@ expect_refused "app name in a module" modules/m/main.tf \
 locals {
 }'
 
+# AWS account ids. The test id is assembled here so that this file itself holds no 12-digit number that is not a
+# placeholder (the check reads every tracked file, this one included).
+fake_id="$(printf '%s%s' 4242 42424242)"
+
+expect_refused "account id in a tfvars file" live/app/example.tfvars \
+  "account_id = \"$fake_id\""
+
+expect_refused "account id in an ARN in a document" docs/ops/setup.md \
+  "Check arn:aws:iam::$fake_id:oidc-provider/token.actions.githubusercontent.com first."
+
+expect_refused "account id on a command line in a document" docs/ops/setup.md \
+  "aws budgets describe-budgets --account-id $fake_id"
+
+expect_refused "account id at the end of a sentence" docs/ops/setup.md \
+  "The account is $fake_id."
+
+expect_refused "account id in a workflow" .github/workflows/x.yml \
+  "        TF_VAR_account_id: \"$fake_id\""
+
 # A clean tree passes, and so does the real one.
 clean="$(mktemp -d -p "$work")"
-mkdir -p "$clean/modules/m"
+mkdir -p "$clean/modules/m" "$clean/docs" "$clean/tools"
+# Placeholders, a public AWS-owned id, timestamps, UUIDs and hashes are not account ids.
+printf '%s\n' \
+  'account_id = "000000000000"' \
+  'arn:aws:iam::123456789012:role/example' \
+  'layer arn:aws:lambda:eu-west-1:753240598075:layer:LambdaAdapterLayerArm64:*' \
+  'touch -h -t 202601010000.00 file' \
+  'skill_id = "amzn1.ask.skill.00000000-0000-0000-0000-000000000000"' \
+  'sha256:838dcc90063569a0448120554591a1d6c4a4ffe11babf048908793154ab86ade' \
+  > "$clean/docs/placeholders.md"
 printf '%s\n' 'resource "aws_lambda_permission" "alexa" {
   principal          = "alexa-appkit.amazon.com"
   event_source_token = var.skill_id

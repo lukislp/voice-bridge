@@ -46,6 +46,12 @@ variable "github_environment" {
   default     = "production"
 }
 
+variable "github_plan_environment" {
+  description = "GitHub environment (no required reviewer, main only) the read-only plan job runs in. Must differ from github_environment."
+  type        = string
+  default     = "plan"
+}
+
 variable "state_bucket_name" {
   description = "Globally unique name of the state bucket."
   type        = string

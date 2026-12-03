@@ -9,7 +9,17 @@ Conventions used below:
 
 - `APP` is the app id (first app: `studyatrium`).
 - `PREFIX` is `voice-bridge` (the default `name_prefix`).
-- One region: `eu-west-1`. Account `543101934477`, shared with push-relay.
+- One region: `eu-west-1`. The account is the one that push-relay already uses.
+- `ACCOUNT_ID` is the 12-digit id of that account. **It is never written into this repository**, in no file, example
+  or document: AWS does not treat it as a secret, but the repository is public and the id is supplied at run time
+  (section 7: repository variable `TF_VAR_account_id`, masked in the workflow logs). CI refuses a tracked file that
+  holds a 12-digit number other than an obvious placeholder (`infra/scripts/check-forbidden.sh`). Read it from your
+  own credentials when a command below needs it:
+
+  ```sh
+  ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+  ```
+
 - Commands are for a POSIX shell with the AWS CLI v2 configured with the **owner's admin identity**. The deploy role
   cannot do the steps marked "owner only" on purpose.
 - No command below puts a secret on a command line, into an environment variable or into a file that is not
@@ -24,7 +34,7 @@ This account already exists and already carries the sibling project's baseline. 
    ```sh
    aws iam list-open-id-connect-providers
    aws iam get-open-id-connect-provider --open-id-connect-provider-arn \
-     arn:aws:iam::543101934477:oidc-provider/token.actions.githubusercontent.com --query Url
+     "arn:aws:iam::$ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com" --query Url
    ```
 
 2. The account budget (1 USD) of push-relay exists. This project adds no budget. Its cost target is 0 USD as well.
@@ -54,9 +64,15 @@ set the two variables. Otherwise leave them unset and watch the throttle chart o
 created by OpenTofu code, but neither can exist before the first run, and the first run cannot store its state in a
 bucket that is not there yet. `infra/bootstrap` therefore runs once, from the owner's machine, with the owner's admin
 credentials and **local** state. It creates what belongs to this repository only (decision Q7): the deploy role
-(trusted for this repository only), the two permissions boundary policies (execution roles and edge users), optional
-rotation roles and the state bucket. It reads the account's GitHub OIDC provider and creates neither the provider nor
-a budget.
+(trusted for this repository only), the read-only plan role, the two permissions boundary policies (execution roles
+and edge users), optional rotation roles and the state bucket. It reads the account's GitHub OIDC provider and creates
+neither the provider nor a budget.
+
+**Two roles, because a plan must not be able to change anything.** `tofu plan` runs without a reviewer's approval, so
+it assumes `voice-bridge-plan`, which can only read (state, and the describe, get and list calls of the managed
+services; see "What the plan role can and cannot do" at the end). Only the apply, after the reviewer has read the plan,
+assumes `voice-bridge-deploy`. GitHub tells the two jobs apart by their environment: `plan` for the plan job,
+`production` for the apply job. Both roles are created by this one bootstrap, so apply it before section 7.
 
 1. Look up the immutable GitHub ids and check the subject format:
 
@@ -66,14 +82,15 @@ a budget.
    ```
 
    The second call must show `"use_immutable_subject": true` and a `sub_claim_prefix` of the form
-   `repo:OWNER@OWNER_ID/REPO@REPO_ID`. The deploy role trusts exactly `<sub_claim_prefix>:environment:production`.
-   If the repository still uses the classic subject (`repo:OWNER/REPO:...`), switch immutable subject claims on
-   first, or the role can never be assumed. This is a repository setting that only the owner changes.
+   `repo:OWNER@OWNER_ID/REPO@REPO_ID`. The deploy role trusts exactly `<sub_claim_prefix>:environment:production`,
+   the plan role exactly `<sub_claim_prefix>:environment:plan`. If the repository still uses the classic subject
+   (`repo:OWNER/REPO:...`), switch immutable subject claims on first, or the roles can never be assumed. This is a
+   repository setting that only the owner changes.
 
 2. Write a tfvars file **outside the repository** (start from `infra/bootstrap/example.tfvars`):
 
    ```hcl
-   account_id                  = "543101934477"
+   account_id                  = "<ACCOUNT_ID, 12 digits>"
    github_owner                = "lukislp"
    github_repository           = "voice-bridge"
    github_repository_id        = "<repository_id>"
@@ -84,8 +101,9 @@ a budget.
 
    `state_access_principal_arns` must contain the identity that runs this step: the bucket policy denies everyone
    else, the root user included, apart from the deploy role. Use the role or user ARN, not a session ARN. The bucket
-   name must differ from the one of push-relay: each repository has its own bucket that only its own deploy role can
-   read.
+   name must differ from the one of push-relay: each repository has its own bucket that only its own deploy and plan
+   roles can read. The plan environment's name defaults to `plan`; set `github_plan_environment` in the file only if
+   you want another name (it must differ from `github_environment`), and then use that name in section 7.
 
 3. Apply:
 
@@ -97,10 +115,10 @@ a budget.
    tofu output
    ```
 
-   Read the plan first. It should create the deploy role and its inline policy, two boundary policies, and the
-   bucket with its settings. It must not create an OIDC provider or a budget, and must not change anything that
-   belongs to push-relay. The state is the local file `terraform.tfstate` in that directory (ignored by git). It
-   holds no key material but it does hold the account id; keep it private.
+   Read the plan first. It should create the deploy role and the plan role with their inline policies, two boundary
+   policies, and the bucket with its settings. It must not create an OIDC provider or a budget, and must not change
+   anything that belongs to push-relay. The state is the local file `terraform.tfstate` in that directory (ignored by
+   git). It holds no key material but it does hold the account id; keep it private.
 
 4. Optional: move the bootstrap state into the bucket it created. Create `infra/bootstrap/backend.tf` (git-ignored):
 
@@ -116,14 +134,17 @@ a budget.
    then `tofu init -migrate-state -backend-config="bucket=<bucket>" -backend-config="region=eu-west-1" -backend-config="key=bootstrap/terraform.tfstate"`
    and delete the local state files after checking the bucket holds the state.
 
-5. Note `deploy_role_arn` and `state_bucket` from `tofu output`; section 7 needs them.
+5. Note `deploy_role_arn`, `plan_role_arn` and `state_bucket` from `tofu output`; section 7 needs them.
 
-**Adding permissions later.** The deploy role's policy lives in the baseline module, so a change to it is applied
-the same way, locally, with the same tfvars file; the pipeline cannot change its own role. Read the plan first: only
-`aws_iam_role_policy.deploy` should change.
+**Adding permissions later.** The policies of both roles live in the baseline module, so a change to one is applied
+the same way, locally, with the same tfvars file; the pipeline cannot change its own roles (the deploy role is denied
+every change to both). Read the plan first: only `aws_iam_role_policy.deploy` or `aws_iam_role_policy.plan` should
+change. If the first plan job is refused on a read call that the provider makes during refresh, add that Get, List or
+Describe action to `aws_iam_role_policy.plan` and to the pinned list in the baseline test, in one pull request, and
+re-apply the bootstrap; do not widen the role by hand.
 
 **One condition to watch at the first deploy.** The deploy policy lets `lambda:AddPermission` name only the principals
-`alexa-appkit.amazon.com` and `arn:aws:iam::543101934477:user/voice-bridge-*`, through the condition key
+`alexa-appkit.amazon.com` and `arn:aws:iam::<ACCOUNT_ID>:user/voice-bridge-*`, through the condition key
 `lambda:Principal` (valid for `AddPermission` per the
 [service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awslambda.html)).
 That the service principal is matched as written is **not verified**. If the first apply is refused on
@@ -228,8 +249,10 @@ the console shows the new one.
 
 ## 6. Deploy the infrastructure
 
-Configure the GitHub environment first (section 7), then run the workflow **Deploy infra** (`workflow_dispatch`) for
-`APP`. It plans, waits for the reviewer, and applies the saved plan.
+Configure the two GitHub environments first (section 7), then run the workflow **Deploy infra** (`workflow_dispatch`)
+for `APP`. The plan job runs at once with the read-only plan role (it needs no approval: it cannot change anything),
+the reviewer reads its output, and approves the apply job in the `production` environment, which applies the saved
+plan with the deploy role.
 
 The workflow input `package_source` is `stub` (the default) or `build`. `build` runs
 `infra/scripts/build-package.sh`: `./cmd/APP` is compiled for `linux/arm64` with `CGO_ENABLED=0`, `-trimpath` and no
@@ -239,19 +262,27 @@ profile does not exist, and the workflow fails early with a clear message while 
 comes with phase 1, so until then the deploy uses `stub`, the default: an inert placeholder that exits. Switch to
 `build` once phase 1 is merged.
 
-The workflow is inert until section 7 is done: both jobs refuse to start while a variable is missing, and the role
-they would assume does not exist before the bootstrap.
+The workflow is inert until section 7 is done: both jobs refuse to start while a variable is missing, and the roles
+they would assume do not exist before the bootstrap.
 
-## 7. GitHub environment (required reviewer, variables, secrets)
+## 7. GitHub environments (plan and production), variables, secrets
 
-Run once, as the repository owner. The environment must be named `production`: the deploy role's trust policy
-requires that exact environment. Create it **before** the first workflow run: a workflow that names a missing
-environment creates it without a reviewer.
+Run once, as the repository owner, **after** the bootstrap (section 3), which creates both roles. Two environments,
+because the two roles trust two different subjects:
+
+| Environment | Job | Role | Reviewer | Branch |
+| --- | --- | --- | --- | --- |
+| `plan` | plan | `voice-bridge-plan` (read-only) | none | `main` only |
+| `production` | apply | `voice-bridge-deploy` | required | `main` only |
+
+The names must match the bootstrap (`github_plan_environment`, default `plan`, and `github_environment`, default
+`production`): each role's trust policy requires that exact environment. Create them **before** the first workflow
+run: a workflow that names a missing environment creates it without a reviewer or a branch limit.
 
 ```sh
 OWNER_ID=$(gh api repos/lukislp/voice-bridge --jq .owner.id)
 
-# Environment with a required reviewer; deployments only from main.
+# production: required reviewer, deployments only from main.
 # With a single maintainer, prevent_self_review has to be false, or nobody can
 # approve. The environment still blocks forks and other branches.
 gh api -X PUT repos/lukislp/voice-bridge/environments/production --input - <<JSON
@@ -264,40 +295,68 @@ JSON
 gh api -X POST repos/lukislp/voice-bridge/environments/production/deployment-branch-policies \
   -f name=main -f type=branch
 
-# Variables (not secrets: none of these is sensitive).
+# plan: no reviewer (the role can only read), still only from main.
+gh api -X PUT repos/lukislp/voice-bridge/environments/plan --input - <<JSON
+{
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
+JSON
+gh api -X POST repos/lukislp/voice-bridge/environments/plan/deployment-branch-policies \
+  -f name=main -f type=branch
+
+# The role ARNs differ per environment, so they are environment variables.
+gh variable set AWS_PLAN_ROLE_ARN   --env plan       --body "<plan_role_arn>"
 gh variable set AWS_DEPLOY_ROLE_ARN --env production --body "<deploy_role_arn>"
-gh variable set AWS_REGION          --env production --body "eu-west-1"
-gh variable set TF_STATE_BUCKET     --env production --body "<state_bucket>"
-gh variable set TF_VAR_account_id   --env production --body "543101934477"
+
+# Everything else both jobs need is a REPOSITORY variable (no --env), so it is set once. Not secrets: none of
+# these is sensitive. Do not also set one of them per environment: an environment variable overrides it.
+gh variable set AWS_REGION          --body "eu-west-1"
+gh variable set TF_STATE_BUCKET     --body "<state_bucket>"
+# The account id comes from your own credentials; it is not typed into a file or this document. Both jobs mask it
+# (::add-mask::) before any other step runs, so it shows as *** in the logs, including inside role ARNs.
+gh variable set TF_VAR_account_id   --body "$(aws sts get-caller-identity --query Account --output text)"
 # Where the profile lies in the package: a Lambda package is unpacked to /var/task.
-gh variable set TF_VAR_profile_path --env production --body "/var/task/profiles/<APP>.json"
+gh variable set TF_VAR_profile_path --body "/var/task/profiles/<APP>.json"
 # The host of the account-linking endpoints: lower case, no port. The Worker's host.
-gh variable set TF_VAR_link_host    --env production --body "<link host, for example voice.example.org>"
+gh variable set TF_VAR_link_host    --body "<link host, for example voice.example.org>"
 # The skill id of section 4.
-gh variable set TF_VAR_skill_id     --env production --body "amzn1.ask.skill.<uuid>"
+gh variable set TF_VAR_skill_id     --body "amzn1.ask.skill.<uuid>"
 # Optional (section 2); leave unset for none:
-# gh variable set TF_VAR_skill_reserved_concurrency --env production --body "2"
-# gh variable set TF_VAR_link_reserved_concurrency  --env production --body "2"
+# gh variable set TF_VAR_skill_reserved_concurrency --body "2"
+# gh variable set TF_VAR_link_reserved_concurrency  --body "2"
 ```
 
-The pipeline authenticates through OIDC only; AWS credentials are never stored. Until these variables exist, the
-workflow stops at its first step, and without the passphrase secret the plan job stops before it signs in to AWS.
+The account id is a variable, not a secret, on purpose: AWS does not count it as a secret, and a secret would hide
+the value from the repository settings page as well. It stays out of the repository, and out of the logs through the
+mask. A repository variable is readable by every workflow of the repository, which is acceptable for a value that is
+not a secret. The bootstrap tfvars file (section 3) is the other place it lives, outside the repository.
 
-Two **environment secrets**, one required and one optional. They are secrets, not variables, because the repository
-and its Actions logs are public:
+The pipeline authenticates through OIDC only; AWS credentials are never stored. Until these variables exist, the
+workflow stops at its first steps, and without the passphrase secret the plan job stops before it signs in to AWS.
+
+Two **environment secrets**, one required and one optional, set in **both** environments (the plan job encrypts the
+saved plan, the apply job decrypts it). They are secrets, not variables, because the repository and its Actions logs
+are public:
 
 ```sh
-# REQUIRED. Encrypts the saved plan. A saved plan contains every variable value, and the workflow uploads it as
-# an artifact that anyone who can read the repository can download. 24 or more letters and digits. The plan job
-# fails without it, whether or not ALARM_EMAIL is set. Generate one: openssl rand -hex 16 (32 characters).
-gh secret set PLAN_ENCRYPTION_PASSPHRASE --env production
-# Optional. Address of the alarm e-mail subscription. Read as TF_VAR_alarm_email; the variable is sensitive, so
-# plans and logs show "(sensitive value)". Without it no topic and no subscription are created.
+# REQUIRED, the SAME value in both environments. Encrypts the saved plan. A saved plan contains every variable
+# value, and the workflow uploads it as an artifact that anyone who can read the repository can download. 24 or more
+# letters and digits. The plan job fails without it, whether or not ALARM_EMAIL is set. This generates 32 hex
+# characters and sends them to both environments without printing them (bash):
+openssl rand -hex 16 | tr -d '\n' \
+  | tee >(gh secret set PLAN_ENCRYPTION_PASSPHRASE --env plan) \
+  | gh secret set PLAN_ENCRYPTION_PASSPHRASE --env production
+# Optional, the same address in both. Address of the alarm e-mail subscription. Read as TF_VAR_alarm_email; the
+# variable is sensitive, so plans and logs show "(sensitive value)". Without it no topic and no subscription are
+# created.
+gh secret set ALARM_EMAIL --env plan
 gh secret set ALARM_EMAIL --env production
 ```
 
-`gh secret set` without `--body` asks for the value on standard input, so it stays out of the shell history. AWS sends
-a confirmation e-mail; the subscription stays pending, and no alarm mail is delivered, until the link is clicked.
+`gh secret set` without `--body` reads the value from standard input (or asks for it on a terminal), so it stays out
+of the shell history. If the plan job's decryption fails in the apply job, the two passphrases differ: set both again.
+AWS sends a confirmation e-mail; the subscription stays pending, and no alarm mail is delivered, until the link is
+clicked.
 
 ## 8. Monitoring: dashboard and alarms
 
@@ -418,23 +477,33 @@ Expected: an empty list, also after a signed call and a real skill request.
 ### (d) The budget alert is unchanged
 
 This project adds no budget. Confirm the sibling's budget still exists:
-`aws budgets describe-budgets --account-id 543101934477 --query 'Budgets[].[BudgetName,BudgetLimit]'`.
+`aws budgets describe-budgets --account-id "$ACCOUNT_ID" --query 'Budgets[].[BudgetName,BudgetLimit]'`.
 
 ### (e) The OIDC trust holds, checked the safe way round
 
-The deploy role's trust pins one exact subject, `repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:production`. Verify it
-with a positive and a negative control, in this order:
+The deploy role's trust pins one exact subject, `repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:production`, and the
+plan role's trust another, `...:environment:plan`. Verify both with positive and negative controls, in this order:
 
-1. **Must succeed.** Run **Deploy infra** from `main`, approve the plan job in the `production` environment, and check
-   that `configure-aws-credentials` assumes the role (the log shows the role ARN, no secret).
+1. **Must succeed.** Run **Deploy infra** from `main`. The plan job (environment `plan`, no approval) must assume the
+   plan role; then approve the apply job in the `production` environment, which must assume the deploy role. Check
+   in each log that `configure-aws-credentials` assumed the role (the log shows the role ARN with the account id
+   masked as `***`, no secret). **Check the mask too:** search both job logs (and the plan shown to the reviewer)
+   for your account id; it must not appear.
 2. **Must be refused.** On a throw-away branch of the repository (not in a fork) add a temporary workflow with
    `permissions: id-token: write` and a job that has **no** `environment:` and only runs
    `aws-actions/configure-aws-credentials` with the deploy role. Run it with `workflow_dispatch`. Expected: the step
-   fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity". Repeat with a second environment created
-   without reviewers: also refused. Delete the temporary workflow and environment afterwards.
+   fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity". Repeat with the plan role, and with a
+   second environment created without reviewers for each role: all refused. Delete the temporary workflow and
+   environment afterwards.
+3. **Must be refused (the two roles are separate).** In the same throw-away workflow, run one job in the environment
+   `plan` that assumes the **deploy** role and one job in `production` that assumes the **plan** role. Both must be
+   refused: the environment decides which role a job gets.
+4. **The plan role cannot write.** Optional, with the temporary workflow: in a job in the environment `plan`, after
+   assuming the plan role, run `aws s3api put-object --bucket <state_bucket> --key live/probe --body /dev/null`.
+   Expected: AccessDenied. Nothing is created.
 
 A typo in the bootstrap variables also refuses, so step 1 matters: a trust refused in step 1 has a wrong value; a
-trust accepted in step 2 would be a real hole and must be fixed first.
+trust accepted in step 2 or 3 would be a real hole and must be fixed first.
 
 The first rotation exercise of the gate belongs to the rotation tool (TODO, section 10).
 
@@ -467,6 +536,41 @@ guards:
   `infra/modules/aws-app-baseline/tests`; the other side was checked by reading push-relay's baseline policy, not by a
   test here.
 - It cannot change a key rotation role, which is created by the bootstrap only.
+- It cannot change the plan role (the same mutations are denied on `voice-bridge-plan`), so the guard that proves a
+  plan harmless is not editable by the role that applies.
+
+## What the plan role can and cannot do
+
+`voice-bridge-plan` is what the plan job assumes (environment `plan`, no reviewer). It exists so that a job nobody
+approves can never change the account, whatever the workflow or the OpenTofu code does.
+
+- **Reads only.** Every Allow is a `Get`, `List` or `Describe` call, on the `voice-bridge-*` functions, roles, users,
+  alarms, dashboards and topics in `eu-west-1` (the refresh reads `tofu plan` makes), plus `s3:ListBucket` on the
+  state bucket and `s3:GetObject` on `live/*` in it. The bootstrap state (`bootstrap/...`) is not readable. The
+  tests pin the exact list of actions and fail on any action that names a write verb.
+- **No writes, explicitly.** No `Put`, `Create`, `Delete`, `Update`, `Tag`, `Attach` or `Add`. The state bucket is
+  additionally denied `PutObject`, `DeleteObject` and `DeleteObjectVersion`.
+- **No `iam:PassRole`** (denied on every resource), **no way to read keys** (`ssm:GetParameter*` denied on the key
+  path, `kms:Decrypt` through SSM denied) and **no `sts:AssumeRole`** on any `voice-bridge-*` role.
+- **Trust:** the OIDC audience and exactly one subject, `repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:plan`.
+  There is no `pull_request` or branch subject on purpose: nothing plans on a pull request (the workflow is
+  `workflow_dispatch` only), and a subject that any pull request from a branch of this repository can produce would
+  let that branch's workflow read the infrastructure. The `plan` environment is limited to `main`, like `production`.
+  If a plan on pull requests is wanted later, that is a new decision: add a second subject to the trust deliberately,
+  with its own test.
+
+**The state lock.** The state backend uses the native S3 lock (`use_lockfile`), which is a `PutObject` and a
+`DeleteObject` of the object `live/APP/terraform.tfstate.tflock`. The plan role may write no object at all, so the plan
+job runs `tofu plan -lock=false`. Allowing writes on the `.tflock` key only was the alternative and was rejected: it
+would give a job that nobody approves the power to hold or break the lock of the deploy role (a denial of service), to
+save a lock that a plan does not need. `-lock=false` is safe because a plan writes no state; the workflow serialises
+deploys per app (`concurrency`, no cancel of a running apply); and the apply job takes the lock itself and refuses a
+saved plan whose state changed since it was computed. The worst case of a plan racing a running apply is a plan that
+shows a half-applied state; the reviewer reads it, and the apply refuses it if the state moved on.
+
+**What this does not cover.** `lambda:GetFunction` returns a time-limited download link to the function package. The
+package is built from this public repository, so it holds nothing secret. The plan job also holds the plan passphrase
+and, in its saved plan, every variable value: that is why the plan is encrypted before it is uploaded.
 
 **What this does not stop, and cannot.** Whoever can deploy code can read the keys. The functions are allowed to read
 them by design, the pipeline decides which code runs there, and code running in a function can return or send what it

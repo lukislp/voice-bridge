@@ -1,5 +1,5 @@
 # The one-time step that creates what everything else of this repository depends
-# on: the state bucket, the deploy role and the permissions boundaries. It runs
+# on: the state bucket, the deploy role, the read-only plan role and the permissions boundaries. It runs
 # once, from the owner's machine, with credentials the owner already has, and
 # with LOCAL state, because the remote state bucket it creates cannot hold its
 # own state before it exists. Afterwards the state may be moved into that bucket
@@ -32,6 +32,7 @@ module "baseline" {
   github_repository_id        = var.github_repository_id
   github_owner_id             = var.github_owner_id
   github_environment          = var.github_environment
+  github_plan_environment     = var.github_plan_environment
   state_bucket_name           = var.state_bucket_name
   state_access_principal_arns = var.state_access_principal_arns
   rotation_apps               = var.rotation_apps

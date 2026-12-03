@@ -1,6 +1,11 @@
 output "deploy_role_arn" {
-  description = "Set as the environment variable AWS_DEPLOY_ROLE_ARN."
+  description = "Set as the environment variable AWS_DEPLOY_ROLE_ARN of the GitHub environment production."
   value       = module.baseline.deploy_role_arn
+}
+
+output "plan_role_arn" {
+  description = "Set as the environment variable AWS_PLAN_ROLE_ARN of the GitHub environment plan."
+  value       = module.baseline.plan_role_arn
 }
 
 output "state_bucket" {

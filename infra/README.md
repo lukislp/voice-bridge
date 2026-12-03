@@ -10,11 +10,13 @@ project `lukislp/push-relay`; where it differs, the table says so.
 | `modules/aws-lambda-instance` | One app instance in `eu-west-1`: the `skill` function (Alexa Skills Kit trigger for one skill id, no URL) and the `link` function (function URL, `AWS_IAM`), execution roles, two `Errors` alarms, optional e-mail notification. |
 | `modules/aws-instance-dashboard` | One CloudWatch dashboard per app showing both functions (throttles and invocations live here, not in alarms). |
 | `modules/aws-edge-principal` | The per-app IAM user of the Cloudflare Worker. It may invoke the link function URL only. No access key. |
-| `modules/aws-app-baseline` | Once per repository: deploy role, permissions boundaries, optional rotation roles, state bucket. It reads the account's GitHub OIDC provider and creates no budget. |
+| `modules/aws-app-baseline` | Once per repository: deploy role, read-only plan role, permissions boundaries, optional rotation roles, state bucket. It reads the account's GitHub OIDC provider and creates no budget. |
 | `bootstrap` | The one-time local-state run that creates the baseline. |
 | `live/<app_id>` | The root configuration of one app: instance, edge principal, dashboard, the S3 backend. |
-| `scripts/check-forbidden.sh` | CI guard for forbidden services, open function URLs, a second region and app names in generic code. |
+| `scripts/check-forbidden.sh` | CI guard for forbidden services, open function URLs, a second region, app names in generic code and AWS account ids in any tracked file. |
 | `scripts/check-forbidden-selftest.sh` | CI proof that the guard refuses what it claims to refuse. |
+| `scripts/check-workflow-roles.sh` | CI guard: in the Deploy infra workflow the plan job uses the read-only plan role (with `-lock=false`), the apply job the deploy role, and both mask the account id. |
+| `scripts/check-workflow-roles-selftest.sh` | CI proof that this guard refuses what it claims to refuse. |
 | `scripts/build-package.sh` | Builds the deployment zip from `cmd/<app>` and `skills/<app>/profile.json`. |
 
 Every module has `tests/*.tftest.hcl` that pin the security properties against a mocked provider (no

@@ -3,6 +3,11 @@ output "deploy_role_arn" {
   value       = aws_iam_role.deploy.arn
 }
 
+output "plan_role_arn" {
+  description = "ARN of the read-only role the plan job assumes. Store it as the variable AWS_PLAN_ROLE_ARN of the GitHub environment named in github_plan_environment."
+  value       = aws_iam_role.plan.arn
+}
+
 output "state_bucket" {
   description = "Name of the state bucket. Store it as the environment variable TF_STATE_BUCKET."
   value       = aws_s3_bucket.state.id
