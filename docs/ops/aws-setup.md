@@ -212,17 +212,19 @@ APP=studyatrium; TYPE=link; KID=2026120912-1   # active from 12:00 UTC on 2026-1
 
 Repeat with `TYPE=token`. The client secret is the secret that Alexa sends at the token endpoint. It is entered in the
 Alexa developer console as well, so generate it once and send the same file to SSM and to the console before removing
-it:
+it. Unlike the link and token keys it is hex, not base64: Alexa sends it in HTTP Basic, which the token endpoint
+form-decodes, so `+`, `/` and `=` would not survive (README, "Configuration").
 
 ```sh
 APP=studyatrium; KID=2026120912-1
 ( umask 077
   f="$(mktemp)"
-  openssl rand -base64 32 | tr -d '\n' > "$f"
+  openssl rand -hex 32 | tr -d '\n' > "$f"
   aws ssm put-parameter --region eu-west-1 --type SecureString --no-overwrite \
     --name "/voice-bridge/$APP/client-secret/$KID" --value "file://$f" >/dev/null
-  # Copy the content of "$f" into the console's account linking form now, from a viewer you trust,
-  # then remove the file.
+  # Copy the content of the file into the console's account linking form now, from a viewer you trust.
+  echo "Client secret file: $f"
+  read -r -p "Press Enter once the console holds the secret; the file is removed then. " _
   shred -u "$f" 2>/dev/null || rm -f "$f"
 )
 ```
