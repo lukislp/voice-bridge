@@ -1,4 +1,4 @@
-# Daily Dependabot updates: GitHub Actions, npm (edge) and Go modules. Commit prefixes follow Conventional Commits.
+# Daily Dependabot updates: GitHub Actions, npm (edge), Terraform/OpenTofu (infra) and Go modules. Commit prefixes follow Conventional Commits.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -51,6 +51,27 @@ updates:
     ignore:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+  # The OpenTofu roots (bootstrap, live/studyatrium: provider locks in .terraform.lock.hcl) and the
+  # modules under infra/modules (provider requirements in versions.tf). Dependabot's terraform
+  # ecosystem reads both and also updates .terraform.lock.hcl where a root has one.
+  - package-ecosystem: terraform
+    directories:
+      - "/infra/bootstrap"
+      - "/infra/live/studyatrium"
+      - "/infra/modules/*"
+    schedule:
+      interval: daily
+    commit-message:
+      prefix: "fix(deps)"
+    reviewers:
+      - "lukislp"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    groups:
+      opentofu:
+        patterns:
+          - "*"
   - package-ecosystem: gomod
     directory: /
     schedule:
