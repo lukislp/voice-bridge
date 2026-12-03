@@ -240,12 +240,16 @@ check the event once before you rely on it.
 
 ### Rotation
 
-The link and token keys rotate every 90 days with the kid and activation hour approach of ADR 0001, section 11. The
-rotation tool and its workflow are phase 3, item 13, and are **not part of this change** (TODO). Until then rotate by
-hand: create the new key under a new `kid` at least one hour ahead, never reuse a `kid`, and delete the old parameter
-only after its retire window: one day after the successor's activation for the link key, 372 days for the token key.
-The client secret stays manual: add the new one under a new `kid`, enter it in the console, delete the old one once
-the console shows the new one.
+The link and token keys rotate every 90 days with the kid and activation hour approach of ADR 0001, section 11, by
+the rotation tool (`cmd/rotate`, [docs/rotation-tool.md](../rotation-tool.md)) and its workflow `Rotate keys`. The
+steps that let it run are in section 10. The first key set of each type (the commands above) is always created by
+hand: the tool refuses to start from nothing.
+
+Rotating by hand stays possible as a fallback: create the new key under a new `kid` at least two hours ahead, never
+reuse a `kid`, and delete the old parameter only after its retire window: one day after the successor's activation
+for the link key, 372 days for the token key (a refresh token lives 365 days from its last use, plus a 7-day
+margin). The client secret stays manual: add the new one under a new `kid`, enter it in the console, delete the old
+one once the console shows the new one.
 
 ## 6. Deploy the infrastructure
 
@@ -402,17 +406,53 @@ after a day without errors.
 ## 10. Key rotation role (optional, owner only)
 
 The bootstrap can create one rotation role per app (`rotation_apps`), trusted from the GitHub environment
-`rotation-APP`. The deploy role cannot create it (it may not touch access keys, on purpose). The **tool and the
-workflow that use the role are not part of this change** (TODO, phase 3 item 13); leave `rotation_apps` empty until
-they exist. What the role can do: manage the access keys of exactly one IAM user, `PREFIX-APP-edge`; write and
-delete, never read, `/PREFIX/APP/{link,token}/*`; list parameter names; read the function URL configuration of
-`PREFIX-APP-*`; publish to the alarm topic `PREFIX-APP-alarms`. It is denied overwriting a key parameter, every SSM
-read and `kms:Decrypt`, and every SSM action on `client-secret`. The deploy role is denied every change to it.
+`rotation-APP`. The deploy role cannot create it (it may not touch access keys, on purpose). The rotation tool
+(`cmd/rotate`) and the `Rotate keys` workflow use it for the **link and token keys only**. What the role can do:
+manage the access keys of exactly one IAM user, `PREFIX-APP-edge` (not used yet: the tool does not rotate
+the edge credential, see [docs/rotation-tool.md](../rotation-tool.md)); write and delete, never read,
+`/PREFIX/APP/{link,token}/*`; list parameter names (the tool lists the kids with `DescribeParameters`, which returns names and types, never a
+value); read the function URL configuration of `PREFIX-APP-*`; publish to the alarm topic `PREFIX-APP-alarms`. It is
+denied overwriting a key parameter, every SSM read and `kms:Decrypt`, and every SSM action on `client-secret`. The
+deploy role is denied every change to it. The tool needs no permission that the role lacks, so this change alters no
+IAM policy.
 
-When the tool exists: add `rotation_apps = ["studyatrium"]` to the bootstrap tfvars file, plan and apply as in
-section 3 (the plan should add the role and its policy and change only `aws_iam_role_policy.deploy`), create the
-environment `rotation-APP` limited to `main` without a required reviewer, and set `AWS_ROTATION_ROLE_ARN` in it from
-`tofu output rotation_role_arns`.
+Steps, in this order. Do them after the first key set of each type exists (section 5) and the functions run with
+`VB_KEY_SOURCE=ssm`:
+
+1. **Create the role.** Add `rotation_apps = ["studyatrium"]` to the bootstrap tfvars file, plan and apply as in
+   section 3. The plan should add the role and its policy and change only `aws_iam_role_policy.deploy` (the new deny
+   on the rotation role). Note the output `rotation_role_arns`.
+2. **Create the GitHub environment** `rotation-APP`, limited to `main`, without a required reviewer, and give it the
+   role ARN (it is not a secret; the account id is masked in the logs by the workflow's login step):
+
+   ```sh
+   gh api -X PUT repos/lukislp/voice-bridge/environments/rotation-studyatrium --input - <<'JSON'
+   { "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
+   JSON
+   gh api -X POST repos/lukislp/voice-bridge/environments/rotation-studyatrium/deployment-branch-policies \
+     -f name=main -f type=branch
+   gh variable set AWS_ROTATION_ROLE_ARN --env rotation-studyatrium --body "<rotation_role_arns[studyatrium]>"
+   gh variable set ROTATION_APPS --body '["studyatrium"]'
+   ```
+
+   Do **not** set `ROTATION_SCHEDULE_ENABLED` yet: without it the daily schedule does nothing.
+3. **Dry run.** Actions, `Rotate keys`, Run workflow from `main` with the defaults (`dry_run` on, `force` none). The job
+   summary lists the kids it found and what it would do, with no value. A first install shows `not due` for both types.
+4. **First real rotation, watched.** Run it with `dry_run` off, `force` `link` and `lead_hours` `2`. It stages
+   a new link key that activates at the next full hour at least two hours ahead. Check in the console or with the
+   verify command of section 5 (names only) that the new kid exists, and that the functions still answer. After the
+   activation hour run the dry run again: the new kid is the current one. A day later a real run retires the old link
+   kid. Repeat with `force` `token`; its old kid stays 372 days.
+5. **Record the two points that this runbook cannot verify from the outside** (they decide whether the role needs one
+   more permission): that `PutParameter` of a `SecureString` under the AWS-managed key `alias/aws/ssm` works without an
+   identity-policy `kms:Encrypt` (if the run fails with an access denied on the write, add `kms:Encrypt` with
+   `kms:ViaService` and `kms:EncryptionContext:PARAMETER_ARN` limited to the two key paths, in the bootstrap, with a
+   `tftest`), and that the `ssm:Overwrite` condition key is evaluated as documented (the tool never overwrites anyway).
+6. **Switch the schedule on:** `gh variable set ROTATION_SCHEDULE_ENABLED --body true`. The workflow then runs daily at
+   03:17 UTC and acts only when a key is due (90 days) or a retire window is over. A failed run fails the job (GitHub
+   mails the owner) and publishes a fixed text to the alarm topic when it exists. GitHub turns scheduled workflows off
+   after 60 days without repository activity: the run warns after 45 days, and a calendar reminder at 100 days since
+   the last run is the backstop.
 
 ## 11. Infrastructure checks of the phase 3 gate
 
@@ -505,7 +545,7 @@ plan role's trust another, `...:environment:plan`. Verify both with positive and
 A typo in the bootstrap variables also refuses, so step 1 matters: a trust refused in step 1 has a wrong value; a
 trust accepted in step 2 or 3 would be a real hole and must be fixed first.
 
-The first rotation exercise of the gate belongs to the rotation tool (TODO, section 10).
+The first rotation exercise of the gate is step 4 of section 10.
 
 ## What the deploy role can and cannot do
 
