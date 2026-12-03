@@ -51,11 +51,12 @@ const (
 	gcmNonceLen  = 12
 	gcmTagLen    = 16
 	linkNonceLen = 16
-	// maxTokenChars bounds a token before it is parsed. The worst case of ADR 0001, section 5
-	// is about 560 characters; the padded test tokens of section 19 are 1,024.
-	maxTokenChars = 2048
-	// maxAssistantState bounds the assistant's state parameter (ADR 0001, section 5).
-	maxAssistantState = 1024
+	// maxTokenChars bounds a token before it is parsed. A link state carrying the longest assistant
+	// state (2,048 characters) seals to about 3,000 characters; the other tokens stay far below.
+	maxTokenChars = 4096
+	// maxAssistantState bounds the assistant's state parameter (ADR 0001, section 5). Alexa sends
+	// about 1,100 characters.
+	maxAssistantState = 2048
 	maxAPIKeyLen      = 512
 	maxUserIDLen      = 64
 	maxTimeZoneLen    = 64

@@ -200,7 +200,7 @@ vb1.<type>.<kid>.<b64(nonce ‖ ciphertext ‖ tag)>
 
 | Type | Members | Lifetime |
 | --- | --- | --- |
-| `s` | `as` Alexa `state` (at most 1,024 bytes), `ri` index of the Alexa redirect URI in the profile, `cc` Alexa `code_challenge`, `o` server origin, `bb` browser binding (SHA-256 of the value of the binding cookie of section 6, 32 bytes, base64url), `n` 16-byte nonce, `exp` | 10 minutes |
+| `s` | `as` Alexa `state` (at most 2,048 bytes; Alexa sends about 1,100), `ri` index of the Alexa redirect URI in the profile, `cc` Alexa `code_challenge`, `o` server origin, `bb` browser binding (SHA-256 of the value of the binding cookie of section 6, 32 bytes, base64url), `n` 16-byte nonce, `exp` | 10 minutes |
 | `c` | `k` server API key, `o` origin, `u` server user id, `tz` time zone, `cc`, `ri`, `iat`, `exp` | 5 minutes |
 | `a` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 1 hour (`expires_in: 3600`, Amazon's minimum) |
 | `r` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 365 days, sliding: each refresh issues a new one (decision Q3) |
@@ -769,3 +769,7 @@ The proposal listed fourteen open questions. The owner accepted every recommende
   4 and 6). The Worker moves the client's `Basic` credentials of `POST /oauth/token` into the header
   `X-VB-Client-Authorization` (section 6, step 7, and section 12). Both headers are part of the
   edge-to-function contract in `edge/README.md`.
+- 2026-12-03, second note: the first real linking showed that Alexa's `state` is about 1,100
+  characters. Section 5 now allows 2,048, the token parser 4,096 characters, and contract link.v1
+  requires a server to accept a `state` of up to 4,096 characters on the connect flow
+  (studylife accepts it since its connect DTO was raised to 4,096).

@@ -62,6 +62,9 @@ func TestAuthorize(t *testing.T) {
 			testRedirect0 + "?error=unsupported_response_type"},
 		{"missing state", func(q url.Values) { q.Del("state") }, Redirect, 302, ProblemNone,
 			testRedirect0 + "?error=invalid_request"},
+		// Alexa's real state: about 1,100 characters of base64 with padding.
+		{"state of Alexa's length", func(q url.Values) { q.Set("state", strings.Repeat("Ama0", 274)+"=") }, ShowAddressPage, 200, ProblemNone, ""},
+		{"state at the limit", func(q url.Values) { q.Set("state", strings.Repeat("s", maxAssistantState)) }, ShowAddressPage, 200, ProblemNone, ""},
 		// A literal "+" in the assistant's query decodes to a space; it is echoed back unchanged.
 		{"state with a space", func(q url.Values) { q.Set("state", "a b") }, ShowAddressPage, 200, ProblemNone, ""},
 		{"challenge with padding", func(q url.Values) { q.Set("code_challenge", testChallenge+"=") }, ShowAddressPage, 200, ProblemNone, ""},

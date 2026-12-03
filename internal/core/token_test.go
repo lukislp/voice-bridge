@@ -360,6 +360,29 @@ func TestSealUsesTheCurrentKID(t *testing.T) {
 	}
 }
 
+// TestLongestAssistantStateRoundTrips seals the longest assistant state the bridge accepts (Alexa
+// sends about 1,100 characters) and checks that the token fits the parser's limit and opens again.
+func TestLongestAssistantStateRoundTrips(t *testing.T) {
+	s := testSealer(t)
+	long := strings.Repeat("AbC+/9", maxAssistantState/6) + strings.Repeat("=", maxAssistantState%6)
+	in := LinkState{AssistantState: long, RedirectIndex: 1, CodeChallenge: testChallenge,
+		Origin: mustOrigin(t, "https://srv.example.org"), BrowserBinding: testBinding}
+	tok, _, err := s.SealLinkState(in, epoch, &counter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tok) > maxTokenChars {
+		t.Fatalf("sealed state is %d characters, the parser accepts %d", len(tok), maxTokenChars)
+	}
+	got, err := s.OpenLinkState(tok, epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AssistantState != long {
+		t.Error("the assistant state changed")
+	}
+}
+
 func TestLinkStateAndServerVerifier(t *testing.T) {
 	s := testSealer(t)
 	in := LinkState{AssistantState: "alexa-state", RedirectIndex: 2, CodeChallenge: testChallenge, Origin: mustOrigin(t, "https://srv.example.org"), BrowserBinding: testBinding}

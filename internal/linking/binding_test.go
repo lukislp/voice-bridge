@@ -115,7 +115,7 @@ func TestValidRedirect(t *testing.T) {
 		{"javascript:alert(1)", false},
 		{"https://myserver.org/connect/client/" + testServerID + "\r\nSet-Cookie: x=y", false},
 		{"", false},
-		{"https://myserver.org/connect/client/" + testServerID + "?" + strings.Repeat("a", 5000), false},
+		{"https://myserver.org/connect/client/" + testServerID + "?" + strings.Repeat("a", maxRedirectChars), false},
 		{"https://myserver.org/connect/client/%2e%2e/x", false},
 	}
 	for _, tt := range tests {

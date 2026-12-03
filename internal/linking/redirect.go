@@ -41,5 +41,5 @@ func (s *Service) ValidRedirect(loc string) bool {
 }
 
 // maxRedirectChars bounds a redirect target: a connect URL carries a sealed state of at most
-// 2,048 characters plus its other parameters.
-const maxRedirectChars = 4096
+// 4,096 characters plus its other parameters.
+const maxRedirectChars = 8192

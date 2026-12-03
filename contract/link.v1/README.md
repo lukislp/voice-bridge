@@ -166,7 +166,7 @@ server (passkey or password) and asks consent for the client's scopes.
 | Parameter | Meaning |
 | --- | --- |
 | `redirect_uri` | MUST equal one of the client's registered redirect URIs exactly (section 4). |
-| `state` | Opaque to the server; returned unchanged. |
+| `state` | Opaque to the server; returned unchanged. Up to 4,096 characters: the bridge seals the assistant's own state into it, and Alexa's alone is about 1,100 characters. A server must accept and return the full length. |
 | `code_challenge` | `base64url(SHA-256(code_verifier))`, without padding. |
 | `code_challenge_method` | `S256`. Any other value, or none, is refused: PKCE is mandatory for this client. |
 
