@@ -127,10 +127,20 @@ describe("what reaches the function, end to end through the handler", () => {
     }
   });
 
-  it("forwards no header at all for a GET page", async () => {
+  it("forwards no header at all for a GET page without a supported language", async () => {
     const r = rig();
-    await r.handle(get("/oauth/authorize?a=b", { "user-agent": "x", "accept-language": "de" }));
+    await r.handle(get("/oauth/authorize?a=b", { "user-agent": "x", "accept-language": "qq-QQ" }));
+    await r.handle(get("/oauth/authorize?a=b", { "user-agent": "x" }));
     expect([...(r.upstream.requests[0]?.headers.keys() ?? [])]).toEqual([]);
+    expect([...(r.upstream.requests[1]?.headers.keys() ?? [])]).toEqual([]);
+  });
+
+  it("forwards only the normalised language tag for a GET page, never the raw header", async () => {
+    const r = rig();
+    await r.handle(get("/oauth/authorize?a=b", { "user-agent": "x", "accept-language": "de-AT,de;q=0.9,en;q=0.8,fr;q=0.1" }));
+    const headers = r.upstream.requests[0]?.headers;
+    expect([...(headers?.keys() ?? [])]).toEqual(["accept-language"]);
+    expect(headers?.get("accept-language")).toBe("de");
   });
 
   it("answers 415 before reading the body when the type is not a form", async () => {

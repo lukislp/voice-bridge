@@ -83,10 +83,20 @@ identifying header of a proxy or of Cloudflare is dropped by default.
 | `content-type: application/x-www-form-urlencoded` | POST routes (normalised: a `charset=utf-8` suffix is dropped) |
 | `x-vb-client-authorization: <value>` | `POST /oauth/token`, when the client sent `Authorization: Basic ...` |
 | `cookie: __Host-vb_bind=<value>` | `GET /oauth/callback` only, when the incoming `Cookie` holds exactly one valid binding cookie (see below) |
+| `accept-language: <tag>` | `GET`/`POST /oauth/authorize` and `GET /oauth/callback` (the routes that render a page), only when the client's `Accept-Language` matches a supported language; `<tag>` is a bare `de` or `en`, never the raw header (see below) |
 | `host`, `x-amz-date`, `x-amz-content-sha256`, `authorization` (the SigV4 signature) | always, set by the signer |
 
-No client address, `cf-*` header, `x-forwarded-*`, user agent, other cookie, referer or language is forwarded. The
-function does not see the client IP; the only place an address is read is the limiter key (below).
+No client address, `cf-*` header, `x-forwarded-*`, user agent, other cookie or referer is forwarded, and the raw
+`Accept-Language` never is. The function does not see the client IP; the only place an address is read is the
+limiter key (below).
+
+The link function picks the language of its pages from `Accept-Language`, and the Worker builds its headers from
+scratch, so it passes the language on in normalised form (`src/core/language.ts`): the header is parsed
+(q-values, case-insensitive, region subtags such as `de-AT` count as `de`, `*` and malformed entries are ignored,
+a value over 256 characters is ignored), the best match among the supported languages is chosen, and only that bare
+tag is sent. When nothing matches, no header is sent and the function uses its default (English). The supported
+languages are `de` and `en`; the source of truth is `language` in `internal/adapters/httpserver/texts.go`, and
+`test/language.test.ts` reads that file and fails when the list in the Worker drifts from it.
 
 ### Contract point with the link function: `X-VB-Client-Authorization`
 
