@@ -99,6 +99,10 @@ var rules = []rule{
 	{"internal/linking", []string{modulePath + "/internal/core/...", modulePath + "/internal/ports"}},
 	{"internal/voice", []string{modulePath + "/internal/core/...", modulePath + "/internal/ports"}},
 	{"skills", []string{modulePath + "/internal/ports", modulePath + "/skills/..."}},
+	// The rotation tool (ADR 0001, section 11): a pure planner, its ports and its application layer.
+	{"internal/rotation", []string{modulePath + "/internal/core/..."}},
+	{"internal/rotationports", []string{modulePath + "/internal/rotation"}},
+	{"internal/rotator", []string{modulePath + "/internal/core/...", modulePath + "/internal/rotation", modulePath + "/internal/rotationports"}},
 }
 
 func TestLayersImportOnlyWhatTheyMay(t *testing.T) {
@@ -156,6 +160,12 @@ var ioRules = []ioRule{
 		nil, "the application layer reaches the world only through ports"},
 	{"skills", noIO,
 		[]string{"os", "io/fs"}, "a skill reaches its server only through ports.ServerClient"},
+	{"internal/rotation", noIO,
+		nil, "the planner is pure"},
+	{"internal/rotationports", noIO,
+		nil, "the rotation ports declare interfaces only"},
+	{"internal/rotator", noIO,
+		nil, "the rotator reaches the world only through the rotation ports"},
 }
 
 // hasPathPrefix reports whether imp is p or below p.
@@ -196,7 +206,7 @@ func TestInnerLayersDoNoIO(t *testing.T) {
 var clientCalls = regexp.MustCompile(`http\.Client|http\.Get\(|http\.Post\(|http\.DefaultClient|\.Do\(|httptest\.`)
 
 func TestInnerLayersMakeNoHTTPCalls(t *testing.T) {
-	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice", "skills"} {
+	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice", "skills", "internal/rotation", "internal/rotationports", "internal/rotator"} {
 		for _, file := range goFiles(t, dir) {
 			src, err := os.ReadFile(file) //nolint:gosec // the path comes from walking the repository
 			if err != nil {
@@ -215,10 +225,12 @@ func TestIORulesRefuseViolations(t *testing.T) {
 		byDir[r.dir] = r
 	}
 	refused := map[string][]string{
-		"internal/core":    {"net", "net/http", "os", "os/exec", "log", "log/slog", "io/fs", "syscall", "unsafe", "crypto/tls"},
-		"internal/linking": {"net/http", "net/http/httptest", "net", "os", "log", "log/slog"},
-		"internal/voice":   {"net/http", "net/http/httptest", "os", "log/slog"},
-		"skills":           {"net/http", "net", "log", "crypto/tls"},
+		"internal/core":     {"net", "net/http", "os", "os/exec", "log", "log/slog", "io/fs", "syscall", "unsafe", "crypto/tls"},
+		"internal/linking":  {"net/http", "net/http/httptest", "net", "os", "log", "log/slog"},
+		"internal/voice":    {"net/http", "net/http/httptest", "os", "log/slog"},
+		"skills":            {"net/http", "net", "log", "crypto/tls"},
+		"internal/rotator":  {"net/http", "net", "os", "os/exec", "log/slog", "crypto/tls"},
+		"internal/rotation": {"net/http", "os", "log"},
 	}
 	for dir, imps := range refused {
 		for _, imp := range imps {
@@ -271,7 +283,7 @@ func TestNothingInInternalImportsASkill(t *testing.T) {
 // TestOnlyCmdWiresAdapters: no layer but cmd/ imports an adapter; the application layers are
 // covered by the rules above, the skills too. This repeats it for every non-adapter package.
 func TestOnlyCmdWiresAdapters(t *testing.T) {
-	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice", "skills"} {
+	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice", "skills", "internal/rotation", "internal/rotationports", "internal/rotator"} {
 		for _, file := range goFiles(t, dir) {
 			for _, imp := range importsOf(t, file) {
 				if strings.HasPrefix(imp, modulePath+"/internal/adapters/") {
@@ -322,7 +334,7 @@ func TestNoAppNameUnderInternal(t *testing.T) {
 }
 
 func TestGenericLayersNameNoSkillPathOrProvider(t *testing.T) {
-	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice"} {
+	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice", "internal/rotation", "internal/rotationports", "internal/rotator"} {
 		for _, file := range goFiles(t, dir) {
 			if strings.HasSuffix(file, "_test.go") {
 				continue // test data may hold example ids and paths
@@ -347,6 +359,10 @@ func TestRulesRefuseWhatTheyMust(t *testing.T) {
 		"internal/linking": {modulePath + "/internal/voice", modulePath + "/internal/adapters/safehttp", modulePath + "/skills/studyatrium", "golang.org/x/net/http2"},
 		"internal/voice":   {modulePath + "/internal/linking", modulePath + "/internal/adapters/alexa", modulePath + "/skills/studyatrium"},
 		"skills":           {modulePath + "/internal/core", modulePath + "/internal/adapters/safehttp", modulePath + "/internal/voice", "net/http/x.example.org"},
+		// The rotation layers (ADR 0001, section 11).
+		"internal/rotation":      {modulePath + "/internal/ports", modulePath + "/internal/rotationports", modulePath + "/internal/adapters/awsrotate"},
+		"internal/rotationports": {modulePath + "/internal/core", modulePath + "/internal/rotator", modulePath + "/internal/adapters/awsrotate"},
+		"internal/rotator":       {modulePath + "/internal/ports", modulePath + "/internal/adapters/awsrotate", modulePath + "/internal/adapters/ghactions", "github.com/aws/aws-sdk-go-v2"},
 	}
 	for _, r := range rules {
 		for _, imp := range refused[r.dir] {

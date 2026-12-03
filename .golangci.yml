@@ -168,6 +168,43 @@ linters:
               desc: the bridge writes no log
             - pkg: log/slog
               desc: the bridge writes no log
+        # The rotation tool (ADR 0001, section 11): the planner, its ports and its application
+        # layer import the standard library, the core and each other, never an adapter. Their
+        # tests are held to the same rule.
+        rotation-layers:
+          list-mode: strict
+          files:
+            - "**/internal/rotation/**"
+            - "**/internal/rotationports/**"
+            - "**/internal/rotator/**"
+          allow:
+            - $gostd
+            - github.com/lukislp/voice-bridge/internal/core
+            - github.com/lukislp/voice-bridge/internal/rotation
+            - github.com/lukislp/voice-bridge/internal/rotationports
+          deny:
+            - pkg: net$
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: net/http
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: net/rpc
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: net/smtp
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: os
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: log
+              desc: the rotation tool writes no log of its own
+            - pkg: io/fs
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: syscall
+              desc: the rotation layers do no I/O; adapters do
+            - pkg: unsafe
+              desc: no unsafe code in the inner layers
+            - pkg: plugin
+              desc: no plugins
+            - pkg: crypto/tls
+              desc: the rotation layers open no connection
         # Rule 4: nothing under internal/ imports a skill; only cmd/<app> names one (rule 6).
         internal-no-skills:
           list-mode: lax
