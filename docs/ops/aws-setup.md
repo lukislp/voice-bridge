@@ -412,9 +412,9 @@ manage the access keys of exactly one IAM user, `PREFIX-APP-edge` (not used yet:
 the edge credential, see [docs/rotation-tool.md](../rotation-tool.md)); write and delete, never read,
 `/PREFIX/APP/{link,token}/*`; list parameter names (the tool lists the kids with `DescribeParameters`, which
 returns names and types, never a value); read the function URL configuration of `PREFIX-APP-*`; publish to the
-alarm topic `PREFIX-APP-alarms`. It is denied overwriting a key parameter, every SSM read and `kms:Decrypt`, and every SSM action on `client-secret`. The
-deploy role is denied every change to it. The tool needs no permission that the role lacks, so this change alters no
-IAM policy.
+alarm topic `PREFIX-APP-alarms`. It is denied overwriting a key parameter, every SSM read and `kms:Decrypt`, and
+every SSM action on `client-secret`. The deploy role is denied every change to it. The tool needs no permission that
+the role lacks, so this change alters no IAM policy.
 
 Steps, in this order. Do them after the first key set of each type exists (section 5) and the functions run with
 `VB_KEY_SOURCE=ssm`:
