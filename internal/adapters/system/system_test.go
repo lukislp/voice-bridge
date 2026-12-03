@@ -3,16 +3,19 @@ package system
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"testing"
 	"time"
 
 	"github.com/lukislp/voice-bridge/internal/ports"
+	"github.com/lukislp/voice-bridge/internal/rotationports"
 )
 
 var (
-	_ ports.Clock    = Clock{}
-	_ ports.Resolver = Resolver{}
+	_ ports.Clock           = Clock{}
+	_ ports.Resolver        = Resolver{}
+	_ rotationports.Sleeper = Sleeper{}
 )
 
 func TestClockIsUTCAndCurrent(t *testing.T) {
@@ -24,6 +27,21 @@ func TestClockIsUTCAndCurrent(t *testing.T) {
 	}
 	if got.Before(before.Add(-time.Second)) || got.After(after.Add(time.Second)) {
 		t.Errorf("Now() = %v, not within [%v, %v]", got, before, after)
+	}
+}
+
+func TestSleeperWaitsAndHonoursTheContext(t *testing.T) {
+	start := time.Now()
+	if err := (Sleeper{}).Sleep(context.Background(), 20*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < 15*time.Millisecond {
+		t.Errorf("returned after %v", time.Since(start))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := (Sleeper{}).Sleep(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
 

@@ -19,6 +19,17 @@ const region = "eu-west-1"
 
 var now = time.Date(2027, 3, 1, 3, 17, 0, 0, time.UTC)
 
+// sleeper records the waits instead of waiting. err, when set, is what Sleep returns.
+type sleeper struct {
+	waits []time.Duration
+	err   error
+}
+
+func (s *sleeper) Sleep(_ context.Context, d time.Duration) error {
+	s.waits = append(s.waits, d)
+	return s.err
+}
+
 type fixedClock struct{ at time.Time }
 
 func (c fixedClock) Now() time.Time { return c.at }
@@ -137,7 +148,7 @@ func newRotator(t *testing.T, st *store, w rotationports.KeyWriter, rec *recorde
 	if o.Force == "" {
 		o.Force = rotation.ForceNone
 	}
-	r, err := New(Deps{Clock: fixedClock{now}, Random: &counter{}, Reporter: rec, KeyMetadata: st, KeyWriter: w}, o)
+	r, err := New(Deps{Clock: fixedClock{now}, Sleeper: &sleeper{}, Random: &counter{}, Reporter: rec, KeyMetadata: st, KeyWriter: w}, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +277,7 @@ func TestExistingKidIsNeverOverwritten(t *testing.T) {
 	// The planner sees the kid and picks the next serial; force a collision by hiding it from Kids.
 	rec := &recorder{}
 	hidden := &hidingStore{store: st, hide: "link/2027030404-1"}
-	r, err := New(Deps{Clock: fixedClock{now}, Random: &counter{}, Reporter: rec, KeyMetadata: hidden, KeyWriter: st},
+	r, err := New(Deps{Clock: fixedClock{now}, Sleeper: &sleeper{}, Random: &counter{}, Reporter: rec, KeyMetadata: hidden, KeyWriter: st},
 		Options{Policy: rotation.DefaultPolicy(), Regions: []string{region}, Force: rotation.ForceNone})
 	if err != nil {
 		t.Fatal(err)
@@ -301,7 +312,7 @@ func TestSecondRegionFailureUndoesTheFirst(t *testing.T) {
 	st := newStore().with(rotation.Link, kidAt(now.Add(-10*day))).with(rotation.Token, kidAt(now.Add(-88*day)))
 	two := &regionStore{store: st, failIn: "eu-central-1"}
 	rec := &recorder{}
-	r, err := New(Deps{Clock: fixedClock{now}, Random: &counter{}, Reporter: rec, KeyMetadata: two, KeyWriter: two},
+	r, err := New(Deps{Clock: fixedClock{now}, Sleeper: &sleeper{}, Random: &counter{}, Reporter: rec, KeyMetadata: two, KeyWriter: two},
 		Options{Policy: rotation.DefaultPolicy(), Regions: []string{"eu-west-1", "eu-central-1"}, Force: rotation.ForceNone})
 	if err != nil {
 		t.Fatal(err)
@@ -345,7 +356,7 @@ func TestUndoFailureIsAnAlert(t *testing.T) {
 	st := newStore().with(rotation.Link, kidAt(now.Add(-10*day))).with(rotation.Token, kidAt(now.Add(-88*day)))
 	two := &regionStore{store: st, failIn: "eu-central-1"}
 	rec := &recorder{}
-	r, _ := New(Deps{Clock: fixedClock{now}, Random: &counter{}, Reporter: rec, KeyMetadata: two, KeyWriter: &failingDelete{two}},
+	r, _ := New(Deps{Clock: fixedClock{now}, Sleeper: &sleeper{}, Random: &counter{}, Reporter: rec, KeyMetadata: two, KeyWriter: &failingDelete{two}},
 		Options{Policy: rotation.DefaultPolicy(), Regions: []string{"eu-west-1", "eu-central-1"}, Force: rotation.ForceNone})
 	if !r.Run(t.Context()) || !strings.Contains(rec.text(), "delete it by hand") {
 		t.Errorf("report:\n%s", rec.text())
@@ -364,6 +375,121 @@ func TestReadBackMustSeeTheKid(t *testing.T) {
 	rec := &recorder{}
 	if !newRotator(t, st, st, rec, Options{}).Run(t.Context()) || !strings.Contains(rec.text(), "read-back") {
 		t.Errorf("report:\n%s", rec.text())
+	}
+}
+
+// lagStore lists a staged kid only after lag listings that followed the write, like a
+// DescribeParameters that trails a fresh PutParameter.
+type lagStore struct {
+	*store
+	lag, seen int
+	staged    string
+}
+
+func (l *lagStore) PutKey(ctx context.Context, r string, t rotation.KeyType, kid string, v []byte) error {
+	l.staged = kid
+	return l.store.PutKey(ctx, r, t, kid, v)
+}
+
+func (l *lagStore) Kids(ctx context.Context, r string, t rotation.KeyType) ([]string, error) {
+	kids, err := l.store.Kids(ctx, r, t)
+	if l.staged == "" {
+		return kids, err
+	}
+	l.seen++
+	if l.seen <= l.lag {
+		kids = slices.DeleteFunc(kids, func(k string) bool { return k == l.staged })
+	}
+	return kids, err
+}
+
+// failAfterWrite fails every listing once a key was staged.
+type failAfterWrite struct{ *lagStore }
+
+func (f *failAfterWrite) Kids(ctx context.Context, r string, t rotation.KeyType) ([]string, error) {
+	if f.staged != "" {
+		return nil, errors.New("throttled")
+	}
+	return f.lagStore.Kids(ctx, r, t)
+}
+
+func readBackRotator(t *testing.T, lag int, sl *sleeper, rec *recorder, wrap func(*lagStore) rotationports.KeyMetadata) (*Rotator, *lagStore) {
+	t.Helper()
+	l := &lagStore{store: dueStore(), lag: lag}
+	var meta rotationports.KeyMetadata = l
+	if wrap != nil {
+		meta = wrap(l)
+	}
+	r, err := New(Deps{Clock: fixedClock{now}, Sleeper: sl, Random: &counter{}, Reporter: rec, KeyMetadata: meta, KeyWriter: l},
+		Options{Policy: rotation.DefaultPolicy(), Regions: []string{region}, Force: rotation.ForceLink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, l
+}
+
+func TestReadBackSucceedsWhenTheKidAppearsOnTheThirdTry(t *testing.T) {
+	sl, rec := &sleeper{}, &recorder{}
+	r, _ := readBackRotator(t, 2, sl, rec, nil)
+	if r.Run(t.Context()) {
+		t.Errorf("a listing that caught up failed the run:\n%s", rec.text())
+	}
+	if want := []time.Duration{time.Second, 2 * time.Second}; !slices.Equal(sl.waits, want) {
+		t.Errorf("waits = %v, want %v", sl.waits, want)
+	}
+}
+
+func TestReadBackStillFailsAfterTheLastTry(t *testing.T) {
+	sl, rec := &sleeper{}, &recorder{}
+	r, l := readBackRotator(t, 100, sl, rec, nil)
+	if !r.Run(t.Context()) || !strings.Contains(rec.text(), "the read-back in eu-west-1 does not list the new kid") {
+		t.Errorf("report:\n%s", rec.text())
+	}
+	if want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}; !slices.Equal(sl.waits, want) {
+		t.Errorf("waits = %v, want %v", sl.waits, want)
+	}
+	if l.seen != readBackAttempts {
+		t.Errorf("listings after the write = %d, want %d", l.seen, readBackAttempts)
+	}
+}
+
+func TestReadBackTotalWaitStaysUnderTwentySeconds(t *testing.T) {
+	var total time.Duration
+	gap := readBackFirstGap
+	for range readBackAttempts - 1 {
+		total += gap
+		gap *= 2
+	}
+	if total >= 20*time.Second {
+		t.Errorf("total wait = %v", total)
+	}
+}
+
+func TestReadBackStopsWhenTheWaitIsInterrupted(t *testing.T) {
+	sl, rec := &sleeper{err: context.Canceled}, &recorder{}
+	r, _ := readBackRotator(t, 100, sl, rec, nil)
+	if !r.Run(t.Context()) || !strings.Contains(rec.text(), "interrupted") || len(sl.waits) != 1 {
+		t.Errorf("waits %v, report:\n%s", sl.waits, rec.text())
+	}
+}
+
+func TestReadBackListFailureIsNotRetried(t *testing.T) {
+	sl, rec := &sleeper{}, &recorder{}
+	r, _ := readBackRotator(t, 0, sl, rec, func(l *lagStore) rotationports.KeyMetadata { return &failAfterWrite{l} })
+	if !r.Run(t.Context()) || !strings.Contains(rec.text(), "read-back in eu-west-1 failed") || len(sl.waits) != 0 {
+		t.Errorf("waits %v, report:\n%s", sl.waits, rec.text())
+	}
+}
+
+func TestDryRunNeverSleeps(t *testing.T) {
+	sl, rec := &sleeper{}, &recorder{}
+	r, err := New(Deps{Clock: fixedClock{now}, Sleeper: sl, Random: &counter{}, Reporter: rec, KeyMetadata: dueStore(), KeyWriter: &Refusing{}},
+		Options{Policy: rotation.DefaultPolicy(), Regions: []string{region}, Force: rotation.ForceNone, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Run(t.Context()) || len(sl.waits) != 0 {
+		t.Errorf("waits %v, report:\n%s", sl.waits, rec.text())
 	}
 }
 
@@ -401,7 +527,7 @@ func TestForceStagesOneType(t *testing.T) {
 
 func TestRandomFailureWritesNothing(t *testing.T) {
 	st, rec := dueStore(), &recorder{}
-	r, _ := New(Deps{Clock: fixedClock{now}, Random: failingRandom{}, Reporter: rec, KeyMetadata: st, KeyWriter: st},
+	r, _ := New(Deps{Clock: fixedClock{now}, Sleeper: &sleeper{}, Random: failingRandom{}, Reporter: rec, KeyMetadata: st, KeyWriter: st},
 		Options{Policy: rotation.DefaultPolicy(), Regions: []string{region}, Force: rotation.ForceNone})
 	if !r.Run(t.Context()) || len(st.writes()) != 0 {
 		t.Errorf("writes %v\n%s", st.writes(), rec.text())
@@ -412,7 +538,7 @@ func TestRandomFailureWritesNothing(t *testing.T) {
 }
 func TestNewRefusesBadInputs(t *testing.T) {
 	st, rec := newStore(), &recorder{}
-	good := Deps{Clock: fixedClock{now}, Random: &counter{}, Reporter: rec, KeyMetadata: st, KeyWriter: st}
+	good := Deps{Clock: fixedClock{now}, Sleeper: &sleeper{}, Random: &counter{}, Reporter: rec, KeyMetadata: st, KeyWriter: st}
 	ok := Options{Policy: rotation.DefaultPolicy(), Regions: []string{region}, Force: rotation.ForceNone}
 	if _, err := New(good, ok); err != nil {
 		t.Fatal(err)

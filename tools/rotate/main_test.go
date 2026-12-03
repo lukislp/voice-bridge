@@ -23,6 +23,10 @@ func (staticCreds) Credentials(context.Context) (awsrotate.Credentials, error) {
 	return awsrotate.Credentials{AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", SessionToken: "tok"}, nil //nolint:gosec // G101: documentation placeholders, TEST ONLY
 }
 
+type noSleep struct{}
+
+func (noSleep) Sleep(context.Context, time.Duration) error { return nil }
+
 type fixedClock struct{ at time.Time }
 
 func (c fixedClock) Now() time.Time { return c.at }
@@ -75,6 +79,7 @@ func testEnv(t *testing.T, f *ssmFake) environment {
 	pool := srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	return environment{
 		clock:    fixedClock{time.Date(2027, 3, 1, 3, 17, 0, 0, time.UTC)},
+		sleeper:  noSleep{},
 		random:   zeros{},
 		awsCreds: staticCreds{},
 		awsOpts:  []awsrotate.Option{awsrotate.WithTestEndpoint(srv.URL, pool)},

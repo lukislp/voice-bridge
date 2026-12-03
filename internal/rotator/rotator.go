@@ -18,10 +18,19 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"time"
 
 	"github.com/lukislp/voice-bridge/internal/core"
 	"github.com/lukislp/voice-bridge/internal/rotation"
 	"github.com/lukislp/voice-bridge/internal/rotationports"
+)
+
+// The read-back lists names, and a listing can lag a write that just succeeded by seconds.
+// The kid is looked for up to readBackAttempts times, waiting 1, 2, 4 and 8 seconds between
+// the attempts (15 seconds in all) before the run reports that it is missing.
+const (
+	readBackAttempts = 5
+	readBackFirstGap = time.Second
 )
 
 // Options are the inputs of a run.
@@ -36,6 +45,7 @@ type Options struct {
 // Deps are the ports a run uses. In a dry run KeyWriter is a Refusing.
 type Deps struct {
 	Clock       rotationports.Clock
+	Sleeper     rotationports.Sleeper
 	Random      io.Reader
 	Reporter    rotationports.Reporter
 	KeyMetadata rotationports.KeyMetadata
@@ -50,7 +60,7 @@ type Rotator struct {
 
 // New checks the inputs and returns a Rotator.
 func New(deps Deps, opts Options) (*Rotator, error) {
-	if deps.Clock == nil || deps.Random == nil || deps.Reporter == nil || deps.KeyMetadata == nil || deps.KeyWriter == nil {
+	if deps.Clock == nil || deps.Sleeper == nil || deps.Random == nil || deps.Reporter == nil || deps.KeyMetadata == nil || deps.KeyWriter == nil {
 		return nil, errors.New("rotator: a port is missing")
 	}
 	if err := opts.Policy.Validate(); err != nil {
@@ -173,15 +183,33 @@ func (r *Rotator) stage(ctx context.Context, a rotation.KeyAction) error {
 
 	// Read the names back: the kid must now exist in every region.
 	for _, region := range a.Regions {
+		if err := r.readBack(ctx, region, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readBack looks for the staged kid in one region, with the bounded retry described at
+// readBackAttempts. A failed listing ends it at once; only a missing kid is tried again.
+func (r *Rotator) readBack(ctx context.Context, region string, a rotation.KeyAction) error {
+	gap := readBackFirstGap
+	for attempt := 1; ; attempt++ {
 		kids, err := r.deps.KeyMetadata.Kids(ctx, region, a.Type)
 		if err != nil {
 			return fmt.Errorf("the read-back in %s failed: %w", region, err)
 		}
-		if !slices.Contains(kids, a.Kid) {
+		if slices.Contains(kids, a.Kid) {
+			return nil
+		}
+		if attempt == readBackAttempts {
 			return fmt.Errorf("the read-back in %s does not list the new kid", region)
 		}
+		if err := r.deps.Sleeper.Sleep(ctx, gap); err != nil {
+			return fmt.Errorf("the read-back in %s was interrupted: %w", region, err)
+		}
+		gap *= 2
 	}
-	return nil
 }
 
 func wipe(b []byte) {

@@ -14,13 +14,14 @@ import (
 // TLS fake; production uses the real ones.
 type environment struct {
 	clock    rotationports.Clock
+	sleeper  rotationports.Sleeper
 	random   io.Reader
 	awsCreds awsrotate.CredentialSource
 	awsOpts  []awsrotate.Option
 }
 
 func productionEnv() environment {
-	return environment{clock: system.Clock{}, random: system.Random(), awsCreds: awsrotate.NewEnvCredentials()}
+	return environment{clock: system.Clock{}, sleeper: system.Sleeper{}, random: system.Random(), awsCreds: awsrotate.NewEnvCredentials()}
 }
 
 type assembly struct {
@@ -45,7 +46,7 @@ func assemble(cfg runConfig, env environment, stdout io.Writer) (assembly, error
 		writer = &rotator.Refusing{}
 	}
 	r, err := rotator.New(
-		rotator.Deps{Clock: env.clock, Random: env.random, Reporter: out, KeyMetadata: store, KeyWriter: writer},
+		rotator.Deps{Clock: env.clock, Sleeper: env.sleeper, Random: env.random, Reporter: out, KeyMetadata: store, KeyWriter: writer},
 		rotator.Options{Force: cfg.Force, DryRun: cfg.DryRun, Policy: cfg.policy(), Regions: []string{cfg.Region}},
 	)
 	if err != nil {
