@@ -22,7 +22,9 @@ name: Deploy infra
 #   ALARM_EMAIL                  address of the alarm e-mail subscription (TF_VAR_alarm_email, sensitive:
 #                                plans show it as a sensitive value); empty creates no subscription
 #   PLAN_ENCRYPTION_PASSPHRASE   24 or more letters and digits; encrypts the saved plan artifact, required
-#                                as soon as ALARM_EMAIL is seton:
+#                                as soon as ALARM_EMAIL is set
+
+on:
   workflow_dispatch:
     inputs:
       app:
