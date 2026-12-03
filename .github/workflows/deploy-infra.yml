@@ -18,11 +18,13 @@ name: Deploy infra
 #   TF_VAR_link_host      host name of the account-linking endpoints (the Cloudflare Worker's host)
 #   TF_VAR_skill_id       id of the skill the skill function accepts (amzn1.ask.skill.<uuid>, public)
 #   TF_VAR_skill_reserved_concurrency, TF_VAR_link_reserved_concurrency   optional; unset means none
-# Environment secrets (optional; the repository and its logs are public):
-#   ALARM_EMAIL                  address of the alarm e-mail subscription (TF_VAR_alarm_email, sensitive:
-#                                plans show it as a sensitive value); empty creates no subscription
-#   PLAN_ENCRYPTION_PASSPHRASE   24 or more letters and digits; encrypts the saved plan artifact, required
-#                                as soon as ALARM_EMAIL is set
+# Environment secret (optional; the repository and its logs are public):
+#   ALARM_EMAIL                  optional; address of the alarm e-mail subscription (TF_VAR_alarm_email,
+#                                sensitive: plans show it as a sensitive value); empty creates no subscription
+# Environment secret (required):
+#   PLAN_ENCRYPTION_PASSPHRASE   24 or more letters and digits; encrypts the saved plan artifact. Always
+#                                required, with or without ALARM_EMAIL: the plan holds every variable value
+#                                and is uploaded to a public repository. The plan job fails without it.
 
 on:
   workflow_dispatch:
@@ -38,9 +40,9 @@ on:
           linux/arm64 and packs it as bootstrap with the skills/<app>/profile.json
           of the app (infra/scripts/build-package.sh). stub is an inert
           placeholder that answers nothing, for the first deploy before the
-          binary exists.
+          binary exists. The default is stub until go.mod and cmd/<app> exist.
         required: true
-        default: build
+        default: stub
         type: choice
         options:
           - build
@@ -75,7 +77,8 @@ jobs:
       TF_VAR_skill_id: ${{ vars.TF_VAR_skill_id }}
       SKILL_CONCURRENCY: ${{ vars.TF_VAR_skill_reserved_concurrency }}
       LINK_CONCURRENCY: ${{ vars.TF_VAR_link_reserved_concurrency }}
-      # Secrets, not variables: the repository and its logs are public. Both are optional.
+      # Secrets, not variables: the repository and its logs are public. The alarm address is optional,
+      # the plan passphrase is not.
       TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL }}
       PLAN_PASSPHRASE: ${{ secrets.PLAN_ENCRYPTION_PASSPHRASE }}
     steps:
@@ -83,9 +86,8 @@ jobs:
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
-          # The state bucket is an environment variable, so the allow-list follows
-          # it. Each region's provider validates its credentials against that
-          # region's own STS endpoint, so both are listed.
+          # The state bucket is an environment variable, so the allow-list follows it. There is
+          # one region (eu-west-1), so one STS endpoint: the provider validates its credentials there.
           allowed-endpoints: >
             api.github.com:443
             github.com:443
@@ -157,6 +159,14 @@ jobs:
       # The real package: ./cmd/<app> for linux/arm64 as bootstrap plus the profile of the app
       # at the path the functions read (TF_VAR_profile_path). The script prints the path and the
       # hash that OpenTofu is given.
+      - name: The Go module exists
+        if: inputs.package_source == 'build'
+        run: |
+          set -euo pipefail
+          if [ ! -f go.mod ]; then
+            echo "::error::package_source build needs go.mod and cmd/$APP, which come with phase 1; run again with package_source stub"
+            exit 1
+          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: inputs.package_source == 'build'
         with:
@@ -193,18 +203,15 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # The saved plan carries every variable value, including the sensitive alarm address, and it is
-      # uploaded as an artifact that anyone who can read this public repository can download. With a
-      # passphrase, OpenTofu encrypts the plan file (AES-GCM, key derived with PBKDF2), so the artifact is
-      # useless without the secret. The address is only accepted together with the passphrase.
+      # uploaded as an artifact that anyone who can read this public repository can download. OpenTofu
+      # encrypts the plan file (AES-GCM, key derived with PBKDF2), so the artifact is useless without the
+      # secret. The passphrase is always required, with or without an alarm address.
       - name: Configure plan encryption
         run: |
           set -euo pipefail
           if [ -z "$PLAN_PASSPHRASE" ]; then
-            if [ -n "$TF_VAR_alarm_email" ]; then
-              echo "::error::secret ALARM_EMAIL needs the secret PLAN_ENCRYPTION_PASSPHRASE: the saved plan would otherwise expose the address in a public artifact"
-              exit 1
-            fi
-            exit 0
+            echo "::error::secret PLAN_ENCRYPTION_PASSPHRASE is not set in the production environment: the saved plan holds every variable value and must never be uploaded unencrypted"
+            exit 1
           fi
           if ! [[ "$PLAN_PASSPHRASE" =~ ^[A-Za-z0-9]{24,}$ ]]; then
             echo "::error::PLAN_ENCRYPTION_PASSPHRASE must be at least 24 letters and digits"
@@ -262,7 +269,8 @@ jobs:
       TF_VAR_skill_id: ${{ vars.TF_VAR_skill_id }}
       SKILL_CONCURRENCY: ${{ vars.TF_VAR_skill_reserved_concurrency }}
       LINK_CONCURRENCY: ${{ vars.TF_VAR_link_reserved_concurrency }}
-      # Secrets, not variables: the repository and its logs are public. Both are optional.
+      # Secrets, not variables: the repository and its logs are public. The alarm address is optional,
+      # the plan passphrase is not.
       TF_VAR_alarm_email: ${{ secrets.ALARM_EMAIL }}
       PLAN_PASSPHRASE: ${{ secrets.PLAN_ENCRYPTION_PASSPHRASE }}
     steps:
@@ -295,18 +303,15 @@ jobs:
           name: tfplan-${{ inputs.app }}
           path: .deploy
       # The saved plan carries every variable value, including the sensitive alarm address, and it is
-      # uploaded as an artifact that anyone who can read this public repository can download. With a
-      # passphrase, OpenTofu encrypts the plan file (AES-GCM, key derived with PBKDF2), so the artifact is
-      # useless without the secret. The address is only accepted together with the passphrase.
+      # uploaded as an artifact that anyone who can read this public repository can download. OpenTofu
+      # encrypts the plan file (AES-GCM, key derived with PBKDF2), so the artifact is useless without the
+      # secret. The passphrase is always required, with or without an alarm address.
       - name: Configure plan encryption
         run: |
           set -euo pipefail
           if [ -z "$PLAN_PASSPHRASE" ]; then
-            if [ -n "$TF_VAR_alarm_email" ]; then
-              echo "::error::secret ALARM_EMAIL needs the secret PLAN_ENCRYPTION_PASSPHRASE: the saved plan would otherwise expose the address in a public artifact"
-              exit 1
-            fi
-            exit 0
+            echo "::error::secret PLAN_ENCRYPTION_PASSPHRASE is not set in the production environment: the saved plan holds every variable value and must never be uploaded unencrypted"
+            exit 1
           fi
           if ! [[ "$PLAN_PASSPHRASE" =~ ^[A-Za-z0-9]{24,}$ ]]; then
             echo "::error::PLAN_ENCRYPTION_PASSPHRASE must be at least 24 letters and digits"

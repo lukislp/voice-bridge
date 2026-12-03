@@ -105,6 +105,31 @@ resource "aws_iam_policy" "exec_boundary" {
         Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "*"
       },
+      {
+        # Lambda puts lambda:SourceFunctionArn into the credentials of every call that the function code
+        # makes from inside its execution environment. Credentials used anywhere else (a role that someone
+        # assumes out of band) do not carry it. So a role with this boundary can read keys only as a running
+        # function, never as a person or a leaked role session that was assumed directly.
+        Sid      = "DenyReadingKeysOutsideAFunction"
+        Effect   = "Deny"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"]
+        Resource = "*"
+        Condition = {
+          Null = { "lambda:SourceFunctionArn" = "true" }
+        }
+      },
+      {
+        # Limited to decrypts through SSM: the calls Lambda itself makes for environment variables carry no
+        # source function ARN and must stay possible.
+        Sid      = "DenyDecryptViaSsmOutsideAFunction"
+        Effect   = "Deny"
+        Action   = ["kms:Decrypt"]
+        Resource = "*"
+        Condition = {
+          Null       = { "lambda:SourceFunctionArn" = "true" }
+          StringLike = { "kms:ViaService" = "ssm.*.amazonaws.com" }
+        }
+      },
     ]
   })
 }
@@ -363,13 +388,24 @@ resource "aws_iam_role_policy" "deploy" {
         Resource = "*"
       },
       {
+        # Null false: the key must be present. An update that does not change the auth type carries no key
+        # and is not refused; every request that names an auth type must name AWS_IAM.
         Sid      = "DenyFunctionUrlsWithoutIamAuth"
         Effect   = "Deny"
         Action   = ["lambda:CreateFunctionUrlConfig", "lambda:UpdateFunctionUrlConfig"]
         Resource = "*"
         Condition = {
           StringNotEquals = { "lambda:FunctionUrlAuthType" = "AWS_IAM" }
+          Null            = { "lambda:FunctionUrlAuthType" = "false" }
         }
+      },
+      {
+        # The roles this deploy role creates can read keys when they are the execution role of a function.
+        # The deploy role must not be able to assume one and read keys itself.
+        Sid      = "DenyAssumingTheRolesItManages"
+        Effect   = "Deny"
+        Action   = ["sts:AssumeRole"]
+        Resource = "arn:aws:iam::${var.account_id}:role/${var.name_prefix}-*"
       },
     ], local.deny_changing_rotation_roles)
   })

@@ -12,3 +12,8 @@ output "policy_json" {
   description = "The inline policy of the Worker's user, for review and tests."
   value       = aws_iam_user_policy.invoke_function_urls.policy
 }
+
+output "user_permissions_boundary" {
+  description = "The permissions boundary the user actually carries. Read back from the resource, for tests and review."
+  value       = aws_iam_user.edge.permissions_boundary
+}

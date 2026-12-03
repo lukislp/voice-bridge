@@ -8,8 +8,10 @@
 #    basic execution role would grant log writes);
 #  - a function URL without IAM auth, an Alexa permission without an event
 #    source token, a permission for every principal;
-#  - a second region (a provider alias, or a region name other than eu-west-1,
-#    or a wildcard region in a regional ARN);
+#  - long-lived IAM credentials of any kind (access keys, service-specific credentials,
+#    signing certificates, login profiles);
+#  - a second region (a provider alias, any region name other than eu-west-1 on any
+#    line, or a wildcard region in a regional ARN);
 #  - a budget or an OIDC provider resource (both belong to the sibling project);
 #  - an app name in a module or in the bootstrap.
 # Usage: infra/scripts/check-forbidden.sh [infra-dir]
@@ -18,7 +20,7 @@ set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 status=0
 
-forbidden_resources='aws_(api_gateway|apigatewayv2|secretsmanager|kms|dynamodb|nat_gateway|ecr|cloudwatch_log|ssm_parameter|iam_access_key|iam_user_login_profile|eip|budgets_budget|iam_openid_connect_provider)[a-z0-9_]*|random_(password|string|id|uuid|bytes|pet)|tls_private_key'
+forbidden_resources='aws_(api_gateway|apigatewayv2|secretsmanager|kms|dynamodb|nat_gateway|ecr|cloudwatch_log|ssm_parameter|iam_access_key|iam_user_login_profile|iam_service_specific_credential|iam_signing_certificate|eip|budgets_budget|iam_openid_connect_provider)[a-z0-9_]*|random_(password|string|id|uuid|bytes|pet)|tls_private_key'
 forbidden_data='aws_(ssm_parameter|ssm_parameters_by_path|secretsmanager)[a-z0-9_]*|aws_kms_(secrets|ciphertext)[a-z0-9_]*'
 
 # Only real declarations: block headers at the start of a line (comments and
@@ -76,8 +78,12 @@ if grep -rEn --include='*.tf' "^[[:space:]]*alias[[:space:]]*=" "$root"; then
   echo "::error::a provider alias, which would be a second region (see above)"
   status=1
 fi
-regions='[a-z]{2}-(north|south|east|west|central|northeast|southeast|northwest|southwest|northcentral|southcentral)-[0-9]'
-if grep -rEn --include='*.tf' "\\b${regions}\\b" "$root" | grep -Ev "\\beu-west-1\\b"; then
+# Every region-shaped token is checked on its own, so a line that names eu-west-1 and another region fails, and
+# so does us-gov-*, cn-* and the other partitions' regions.
+regions='(us|eu|ap|sa|ca|me|af|il|mx|cn)(-[a-z]+)+-[0-9]+'
+bad_regions="$(grep -rEnoH --include='*.tf' "\\b${regions}\\b" "$root" | awk -F: '$NF != "eu-west-1"' || true)"
+if [ -n "$bad_regions" ]; then
+  echo "$bad_regions"
   echo "::error::a region other than eu-west-1 is named (see above)"
   status=1
 fi

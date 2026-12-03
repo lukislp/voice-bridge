@@ -295,6 +295,86 @@ run "deploy_role_cannot_create_function_urls_without_iam_auth" {
     ])
     error_message = "A function URL without AWS_IAM auth must be impossible to create or switch to."
   }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Sid == "DenyFunctionUrlsWithoutIamAuth" && try(s.Condition.Null["lambda:FunctionUrlAuthType"] == "false", false)
+    ])
+    error_message = "The deny must apply only when the request names an auth type (Null false): an update that does not touch the auth type must not be refused."
+  }
+}
+
+run "deploy_role_cannot_assume_the_roles_it_manages" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Deny" && s.Action == ["sts:AssumeRole"] && s.Resource == "arn:aws:iam::123456789012:role/voice-bridge-*"
+    ])
+    error_message = "The deploy role must be denied sts:AssumeRole on every role of the prefix, or a role it creates could be used to read keys."
+  }
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "sts:")])
+    ])
+    error_message = "No Allow of the deploy role may name an sts action."
+  }
+}
+
+run "execution_boundary_denies_key_reads_outside_a_running_function" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_policy.exec_boundary.policy).Statement :
+      s.Sid == "DenyReadingKeysOutsideAFunction" && s.Effect == "Deny" && s.Resource == "*"
+      && toset(s.Action) == toset(["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"])
+      && s.Condition.Null["lambda:SourceFunctionArn"] == "true"
+    ])
+    error_message = "Reading SSM parameters must be denied whenever lambda:SourceFunctionArn is absent: the credentials are then not those of a running function."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_policy.exec_boundary.policy).Statement :
+      s.Sid == "DenyDecryptViaSsmOutsideAFunction" && s.Effect == "Deny" && s.Resource == "*" && s.Action == ["kms:Decrypt"]
+      && s.Condition.Null["lambda:SourceFunctionArn"] == "true"
+      && s.Condition.StringLike["kms:ViaService"] == "ssm.*.amazonaws.com"
+    ])
+    error_message = "Decrypting through SSM must be denied whenever lambda:SourceFunctionArn is absent. The deny is limited to SSM so that the calls Lambda itself makes for environment variables stay possible."
+  }
+}
+
+run "the_execution_boundary_binds_neither_the_deploy_role_nor_the_rotation_roles" {
+  command = apply
+
+  variables {
+    rotation_apps = ["example-app"]
+  }
+
+  assert {
+    condition     = aws_iam_role.deploy.permissions_boundary == null
+    error_message = "The deploy role must not carry the execution boundary."
+  }
+  assert {
+    condition     = aws_iam_role.rotate["example-app"].permissions_boundary == null
+    error_message = "A rotation role must not carry the execution boundary: it needs to write key parameters, which a read-only boundary would remove."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
+      s.Effect == "Allow" && s.Sid == "StageAndRetireRotatingKeys" && contains(s.Action, "ssm:PutParameter") && contains(s.Action, "ssm:DeleteParameter")
+    ])
+    error_message = "The rotation role keeps its SSM write access."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
+      s.Effect == "Allow" && s.Sid == "ListKeyMetadata" && s.Action == ["ssm:DescribeParameters"]
+    ])
+    error_message = "The rotation role keeps its metadata listing."
+  }
 }
 
 run "deploy_role_may_grant_function_permissions_only_to_alexa_and_edge_users" {

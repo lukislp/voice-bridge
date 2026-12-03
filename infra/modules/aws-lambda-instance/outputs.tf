@@ -37,3 +37,8 @@ output "alexa_event_source_token" {
   description = "The event source token of the Alexa Skills Kit trigger of the skill function: the one skill id it accepts."
   value       = aws_lambda_permission.alexa.event_source_token
 }
+
+output "execution_role_boundaries" {
+  description = "The permissions boundary each execution role actually carries, by role. Read back from the resources, for tests and review."
+  value       = { for k, r in aws_iam_role.exec : k => r.permissions_boundary }
+}

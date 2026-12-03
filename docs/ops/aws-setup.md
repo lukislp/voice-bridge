@@ -231,11 +231,13 @@ the console shows the new one.
 Configure the GitHub environment first (section 7), then run the workflow **Deploy infra** (`workflow_dispatch`) for
 `APP`. It plans, waits for the reviewer, and applies the saved plan.
 
-The workflow input `package_source` is `build` (the default) or `stub`. `build` runs
+The workflow input `package_source` is `stub` (the default) or `build`. `build` runs
 `infra/scripts/build-package.sh`: `./cmd/APP` is compiled for `linux/arm64` with `CGO_ENABLED=0`, `-trimpath` and no
 build id or VCS stamp, stored as `bootstrap` in a zip together with `skills/APP/profile.json` at the path
 `TF_VAR_profile_path` names, and the base64 SHA-256 of the zip is handed to OpenTofu. It stops when `cmd/APP` or the
-profile does not exist. Both come with phase 1, so the first deploy uses `stub`: an inert placeholder that exits.
+profile does not exist, and it fails early with a clear message while `go.mod` is missing. All of that comes with phase 1,
+so until then the deploy uses `stub`, the default: an inert placeholder that exits. Switch to `build` once phase 1 is
+merged.
 
 The workflow is inert until section 7 is done: both jobs refuse to start while a variable is missing, and the role
 they would assume does not exist before the bootstrap.
@@ -279,19 +281,19 @@ gh variable set TF_VAR_skill_id     --env production --body "amzn1.ask.skill.<uu
 ```
 
 The pipeline authenticates through OIDC only; AWS credentials are never stored. Until these variables exist, the
-workflow stops at its first step.
+workflow stops at its first step, and without the passphrase secret the plan job stops before it signs in to AWS.
 
-Two **optional environment secrets** switch on the alarm notification. They are secrets, not variables, because the
-repository and its Actions logs are public:
+Two **environment secrets**, one required and one optional. They are secrets, not variables, because the repository
+and its Actions logs are public:
 
 ```sh
-# Address of the alarm e-mail subscription. Read as TF_VAR_alarm_email; the variable is sensitive, so
+# REQUIRED. Encrypts the saved plan. A saved plan contains every variable value, and the workflow uploads it as
+# an artifact that anyone who can read the repository can download. 24 or more letters and digits. The plan job
+# fails without it, whether or not ALARM_EMAIL is set. Generate one: openssl rand -hex 16 (32 characters).
+gh secret set PLAN_ENCRYPTION_PASSPHRASE --env production
+# Optional. Address of the alarm e-mail subscription. Read as TF_VAR_alarm_email; the variable is sensitive, so
 # plans and logs show "(sensitive value)". Without it no topic and no subscription are created.
 gh secret set ALARM_EMAIL --env production
-# Encrypts the saved plan. A saved plan contains every variable value, and the workflow uploads it as an
-# artifact that anyone who can read the repository can download. 24 or more letters and digits; the
-# workflow refuses to run with ALARM_EMAIL but without it. Generate one: openssl rand -hex 16 (32 characters).
-gh secret set PLAN_ENCRYPTION_PASSPHRASE --env production
 ```
 
 `gh secret set` without `--body` asks for the value on standard input, so it stays out of the shell history. AWS sends
@@ -448,8 +450,17 @@ guards:
   the decrypt through SSM, and denies log writes; the edge boundary allows nothing but the two invoke actions on
   `PREFIX-*` functions. It cannot remove or swap a boundary, and cannot attach managed policies at all.
 - It cannot create an access key, read the key parameters, decrypt through SSM, or create or switch a function URL
-  to anything but `AWS_IAM`. A resource policy on a function may name only the Alexa Skills Kit service or an edge user
-  of this prefix.
+  to anything but `AWS_IAM` (a request that does not name an auth type is not refused). A resource policy on a function
+  may name only the Alexa Skills Kit service or an edge user of this prefix.
+- It cannot assume a role of the prefix (`sts:AssumeRole` is denied on `role/voice-bridge-*`), and the execution
+  boundary denies reading key parameters and decrypting through SSM whenever the credentials do not come from a running
+  Lambda function (`lambda:SourceFunctionArn` absent). Lambda sets that key on calls that the function code makes from
+  its execution environment, per the
+  [Lambda documentation](https://docs.aws.amazon.com/lambda/latest/dg/permissions-source-function-arn.html). A role that
+  the deploy role leaves behind, with any trust policy, therefore cannot read keys when someone assumes it directly.
+  Only the execution roles carry this boundary: the deploy role and the rotation roles do not, and the rotation role
+  keeps its write access. This is checked in the tests, not against AWS: the first real run proves that the functions
+  can still read their keys.
 - It cannot reach push-relay: its IAM, Lambda, SNS, CloudWatch and SSM scopes are the prefix `voice-bridge-*` in
   `eu-west-1`, and its state bucket is its own. Push-relay's deploy role is scoped to `push-relay-*` in the same way,
   so neither can change the other's roles or users. The test of this side is in
@@ -457,9 +468,10 @@ guards:
   test here.
 - It cannot change a key rotation role, which is created by the bootstrap only.
 
-**What this does not stop, and cannot.** Whoever can deploy the code can make that code read the keys: the functions
-are allowed to read them by design, and the pipeline decides which code runs there. The boundary limits which keys a
-function could read (its own instance's key types) and nothing else; it does not tell good code from bad. The real
-control is the protected `production` environment with a required reviewer who actually reads the plan and knows what
-is being deployed. The explicit Deny on reading key parameters protects against accidental exposure (state, plan
-output, logs), not against a malicious approved deploy.
+**What this does not stop, and cannot.** Whoever can deploy code can read the keys. The functions are allowed to read
+them by design, the pipeline decides which code runs there, and code running in a function can return or send what it
+reads, or hand out its own credentials, which carry the source function ARN. The boundary limits which keys a function
+could read (its own instance's key types), and the source function ARN deny closes the path through a role that is
+assumed from outside; neither tells good code from bad. The real control is the protected `production` environment with
+a required reviewer who actually reads the plan and knows what is being deployed. The explicit Deny on reading key
+parameters protects against accidental exposure (state, plan output, logs), not against a malicious approved deploy.

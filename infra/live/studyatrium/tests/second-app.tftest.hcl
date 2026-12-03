@@ -28,6 +28,22 @@ mock_provider "aws" {
   }
 }
 
+# The two functions get different ARNs, so that a test can tell which one a wire points at. With one shared
+# mock ARN a swapped wire would pass unnoticed.
+override_resource {
+  target = module.instance.aws_lambda_function.this["link"]
+  values = {
+    arn = "arn:aws:lambda:eu-west-1:123456789012:function:voice-bridge-link-mock"
+  }
+}
+
+override_resource {
+  target = module.instance.aws_lambda_function.this["skill"]
+  values = {
+    arn = "arn:aws:lambda:eu-west-1:123456789012:function:voice-bridge-skill-mock"
+  }
+}
+
 variables {
   account_id   = "123456789012"
   profile_path = "/var/task/profiles/app.json"
@@ -92,15 +108,22 @@ run "the_edge_user_may_invoke_the_link_function_and_not_the_skill_function" {
   }
 
   assert {
+    condition     = module.instance.function_arns["link"] != module.instance.function_arns["skill"]
+    error_message = "The test is only meaningful when the two functions have different ARNs."
+  }
+  assert {
     condition = alltrue([
       for s in jsondecode(module.edge.policy_json).Statement :
-      toset(tolist(s.Resource)) == toset([module.instance.function_arns["link"]])
+      toset(tolist(s.Resource)) == toset(["arn:aws:lambda:eu-west-1:123456789012:function:voice-bridge-link-mock"])
     ])
     error_message = "The Worker's identity names the link function only."
   }
   assert {
-    condition     = alltrue([for s in jsondecode(module.edge.policy_json).Statement : length(tolist(s.Resource)) == 1])
-    error_message = "The skill function has no function URL: the Worker's policy names one function, the link function, and not the skill function."
+    condition = !anytrue([
+      for s in jsondecode(module.edge.policy_json).Statement :
+      contains(tolist(s.Resource), "arn:aws:lambda:eu-west-1:123456789012:function:voice-bridge-skill-mock")
+    ])
+    error_message = "The skill function has no function URL and the Worker must not be able to invoke it."
   }
 }
 
@@ -135,9 +158,21 @@ run "roles_and_edge_user_are_wired_to_the_baseline_boundaries" {
     app_id = "otherapp"
   }
 
+  # Read back from the resources the modules declare, not from the locals of this configuration.
   assert {
-    condition     = output.permissions_boundaries == { execution = "arn:aws:iam::123456789012:policy/voice-bridge-boundary-exec", edge = "arn:aws:iam::123456789012:policy/voice-bridge-boundary-edge" }
-    error_message = "The live configuration must pass the boundary ARNs computed from account id and prefix; the instance and edge modules require them and tag every role and user with them."
+    condition = module.instance.execution_role_boundaries == {
+      skill = "arn:aws:iam::123456789012:policy/voice-bridge-boundary-exec"
+      link  = "arn:aws:iam::123456789012:policy/voice-bridge-boundary-exec"
+    }
+    error_message = "Every execution role must carry the execution boundary of the bootstrap."
+  }
+  assert {
+    condition     = module.edge.user_permissions_boundary == "arn:aws:iam::123456789012:policy/voice-bridge-boundary-edge"
+    error_message = "The edge user must carry the edge boundary of the bootstrap, not the execution boundary."
+  }
+  assert {
+    condition     = output.permissions_boundaries.edge != output.permissions_boundaries.execution["skill"]
+    error_message = "The two boundaries are different policies."
   }
 }
 

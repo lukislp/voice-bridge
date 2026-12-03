@@ -59,6 +59,29 @@ expect_refused "another region name" live/app/main.tf \
   r = "eu-central-1"
 }'
 
+expect_refused "eu-west-1 and another region on one line" live/app/main.tf \
+  'locals {
+  r = "eu-west-1,eu-central-1"
+}'
+
+expect_refused "a GovCloud region" live/app/main.tf \
+  'locals {
+  r = "us-gov-west-1"
+}'
+
+expect_refused "a China region" live/app/main.tf \
+  'locals {
+  r = "cn-north-1"
+}'
+
+expect_refused "IAM service-specific credential" modules/m/main.tf \
+  'resource "aws_iam_service_specific_credential" "x" {
+}'
+
+expect_refused "IAM signing certificate" modules/m/main.tf \
+  'resource "aws_iam_signing_certificate" "x" {
+}'
+
 expect_refused "wildcard region in a regional ARN" modules/m/main.tf \
   'locals {
   a = "arn:aws:lambda:*:123456789012:function:x"

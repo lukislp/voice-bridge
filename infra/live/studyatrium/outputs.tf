@@ -24,10 +24,10 @@ output "alarm_count" {
 }
 
 output "permissions_boundaries" {
-  description = "Boundary policies the roles and the edge user carry; they must exist (bootstrap) before the first apply."
+  description = "Boundary policies the roles and the edge user actually carry, read back from the modules' resources; they must exist (bootstrap) before the first apply."
   value = {
-    execution = local.execution_boundary_arn
-    edge      = local.edge_boundary_arn
+    execution = module.instance.execution_role_boundaries
+    edge      = module.edge.user_permissions_boundary
   }
 }
 
