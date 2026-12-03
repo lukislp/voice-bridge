@@ -12,7 +12,7 @@ Conventions used below:
 - One region: `eu-west-1`. The account is the one that push-relay already uses.
 - `ACCOUNT_ID` is the 12-digit id of that account. **It is never written into this repository**, in no file, example
   or document: AWS does not treat it as a secret, but the repository is public and the id is supplied at run time
-  (section 7: repository variable `TF_VAR_account_id`, masked in the workflow logs). CI refuses a tracked file that
+  (section 7: repository secret `AWS_ACCOUNT_ID`, which GitHub masks in every log line). CI refuses a tracked file that
   holds a 12-digit number other than an obvious placeholder (`infra/scripts/check-forbidden.sh`). Read it from your
   own credentials when a command below needs it:
 
@@ -318,9 +318,9 @@ gh variable set AWS_DEPLOY_ROLE_ARN --env production --body "<deploy_role_arn>"
 # these is sensitive. Do not also set one of them per environment: an environment variable overrides it.
 gh variable set AWS_REGION          --body "eu-west-1"
 gh variable set TF_STATE_BUCKET     --body "<state_bucket>"
-# The account id comes from your own credentials; it is not typed into a file or this document. Both jobs mask it
-# (::add-mask::) before any other step runs, so it shows as *** in the logs, including inside role ARNs.
-gh variable set TF_VAR_account_id   --body "$(aws sts get-caller-identity --query Account --output text)"
+# The account id is a repository SECRET (see below), read from your own credentials, never typed. --body puts it
+# on the command line; it is not sensitive, so that is acceptable here.
+gh secret set AWS_ACCOUNT_ID       --body "$(aws sts get-caller-identity --query Account --output text)"
 # Where the profile lies in the package: a Lambda package is unpacked to /var/task.
 gh variable set TF_VAR_profile_path --body "/var/task/profiles/<APP>.json"
 # The host of the account-linking endpoints: lower case, no port. The Worker's host.
@@ -332,10 +332,11 @@ gh variable set TF_VAR_skill_id     --body "amzn1.ask.skill.<uuid>"
 # gh variable set TF_VAR_link_reserved_concurrency  --body "2"
 ```
 
-The account id is a variable, not a secret, on purpose: AWS does not count it as a secret, and a secret would hide
-the value from the repository settings page as well. It stays out of the repository, and out of the logs through the
-mask. A repository variable is readable by every workflow of the repository, which is acceptable for a value that is
-not a secret. The bootstrap tfvars file (section 3) is the other place it lives, outside the repository.
+The account id is a repository secret although AWS does not count it as one. A variable is printed in the
+header of every step from the first one on (the job's environment), before any `::add-mask::` step can run, and the
+first deploy showed the id there in the public logs. A secret is masked by GitHub in every line from the start,
+including inside role ARNs. It stays out of the repository as well; the bootstrap tfvars file (section 3) is the other
+place it lives, outside the repository. If an earlier run printed it, delete that run's logs.
 
 The pipeline authenticates through OIDC only; AWS credentials are never stored. Until these variables exist, the
 workflow stops at its first steps, and without the passphrase secret the plan job stops before it signs in to AWS.
