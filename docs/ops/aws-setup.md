@@ -116,9 +116,9 @@ assumes `voice-bridge-deploy`. GitHub tells the two jobs apart by their environm
    ```
 
    Read the plan first. It should create the deploy role and the plan role with their inline policies, two boundary
-   policies, and the bucket with its settings. It must not create an OIDC provider or a budget, and must not change anything that
-   belongs to push-relay. The state is the local file `terraform.tfstate` in that directory (ignored by git). It
-   holds no key material but it does hold the account id; keep it private.
+   policies, and the bucket with its settings. It must not create an OIDC provider or a budget, and must not change
+   anything that belongs to push-relay. The state is the local file `terraform.tfstate` in that directory (ignored by
+   git). It holds no key material but it does hold the account id; keep it private.
 
 4. Optional: move the bootstrap state into the bucket it created. Create `infra/bootstrap/backend.tf` (git-ignored):
 
