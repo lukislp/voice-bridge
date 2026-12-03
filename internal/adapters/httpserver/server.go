@@ -198,6 +198,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // write turns a linking result into an answer.
 func (h *handler) write(w http.ResponseWriter, r *http.Request, res linking.Result) {
 	if res.Kind == linking.Redirect {
+		// Redirect targets come from internal/linking only: an assistant redirect URI of the
+		// profile (exact match), or the connect page of the server the user typed, after the
+		// address rules and the probes (ADR 0001, section 6). Never a raw request parameter.
+		// codeql[go/unvalidated-url-redirection]
 		w.Header().Set("Location", res.Location)
 		w.WriteHeader(res.Status)
 		return
