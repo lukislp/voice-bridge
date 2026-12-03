@@ -126,22 +126,129 @@ func TestSkillsStayInTheirOwnFolder(t *testing.T) {
 	}
 }
 
-// skillForbiddenStdlib are standard packages a skill must not use: it reaches its server only
-// through the ServerClient port, keeps nothing and logs nothing (rule 4).
-var skillForbiddenStdlib = map[string]bool{
-	"net": true, "net/http": true, "net/http/httptest": true, "crypto/tls": true, "os": true, "os/exec": true,
-	"io/fs": true, "syscall": true, "log": true, "log/slog": true, "unsafe": true, "plugin": true,
+// ioRule forbids standard packages that do I/O in a layer that must not do any. An entry
+// ending in "/..." also forbids the subpackages ("net/http/..." covers "net/http/httptest");
+// "net" alone is exact, so the pure "net/url" and "net/netip" stay allowed. testsMay lists
+// what the layer's tests may still import (reading their own test data).
+
+type ioRule struct {
+	dir      string
+	forbid   []string
+	testsMay []string
+	why      string
 }
 
-func TestSkillsUseNoNetworkFileOrLog(t *testing.T) {
-	for _, file := range goFiles(t, "skills") {
-		test := strings.HasSuffix(file, "_test.go")
-		for _, imp := range importsOf(t, file) {
-			// Tests may read the skill package files from disk.
-			readsPackageFiles := test && (imp == "os" || imp == "io/fs")
-			if skillForbiddenStdlib[imp] && !readsPackageFiles {
-				t.Errorf("%s imports %q: a skill reaches its server only through ports.ServerClient", file, imp)
+// noIO are the standard packages that open connections or files, run processes, log, or
+// bypass the type system.
+var noIO = []string{"net", "net/http/...", "net/rpc/...", "net/smtp", "os/...", "log/...", "io/fs",
+	"syscall/...", "unsafe", "plugin", "crypto/tls"}
+
+// ioRules: the core does no I/O (rule 1); the application layers reach the world only through
+// ports (rule 3); a skill reaches its server only through ports.ServerClient (rule 4).
+var ioRules = []ioRule{
+	{"internal/core", noIO,
+		[]string{"os"}, "the core does no I/O"},
+	{"internal/ports", noIO,
+		nil, "the ports declare interfaces only"},
+	{"internal/linking", noIO,
+		nil, "the application layer reaches the world only through ports"},
+	{"internal/voice", noIO,
+		nil, "the application layer reaches the world only through ports"},
+	{"skills", noIO,
+		[]string{"os", "io/fs"}, "a skill reaches its server only through ports.ServerClient"},
+}
+
+// hasPathPrefix reports whether imp is p or below p.
+func hasPathPrefix(imp, p string) bool { return imp == p || strings.HasPrefix(imp, p+"/") }
+
+// forbids reports whether the rule refuses imp in a file (test or not).
+func (r ioRule) forbids(imp string, test bool) bool {
+	if test {
+		for _, p := range r.testsMay {
+			if imp == p {
+				return false
 			}
+		}
+	}
+	for _, p := range r.forbid {
+		if base, ok := strings.CutSuffix(p, "/..."); ok && hasPathPrefix(imp, base) || imp == p {
+			return true
+		}
+	}
+	return false
+}
+
+func TestInnerLayersDoNoIO(t *testing.T) {
+	for _, r := range ioRules {
+		for _, file := range goFiles(t, r.dir) {
+			test := strings.HasSuffix(file, "_test.go")
+			for _, imp := range importsOf(t, file) {
+				if r.forbids(imp, test) {
+					t.Errorf("%s imports %q: %s", file, imp, r.why)
+				}
+			}
+		}
+	}
+}
+
+// clientCalls are source patterns of an HTTP client call, refused in the inner layers even
+// if an import slipped past the rules above.
+var clientCalls = regexp.MustCompile(`http\.Client|http\.Get\(|http\.Post\(|http\.DefaultClient|\.Do\(|httptest\.`)
+
+func TestInnerLayersMakeNoHTTPCalls(t *testing.T) {
+	for _, dir := range []string{"internal/core", "internal/ports", "internal/linking", "internal/voice", "skills"} {
+		for _, file := range goFiles(t, dir) {
+			src, err := os.ReadFile(file) //nolint:gosec // the path comes from walking the repository
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hits := clientCalls.FindAllString(string(src), -1); len(hits) > 0 {
+				t.Errorf("%s makes HTTP calls (%v): only adapters may", file, hits)
+			}
+		}
+	}
+}
+
+func TestIORulesRefuseViolations(t *testing.T) {
+	byDir := map[string]ioRule{}
+	for _, r := range ioRules {
+		byDir[r.dir] = r
+	}
+	refused := map[string][]string{
+		"internal/core":    {"net", "net/http", "os", "os/exec", "log", "log/slog", "io/fs", "syscall", "unsafe", "crypto/tls"},
+		"internal/linking": {"net/http", "net/http/httptest", "net", "os", "log", "log/slog"},
+		"internal/voice":   {"net/http", "net/http/httptest", "os", "log/slog"},
+		"skills":           {"net/http", "net", "log", "crypto/tls"},
+	}
+	for dir, imps := range refused {
+		for _, imp := range imps {
+			if !byDir[dir].forbids(imp, false) {
+				t.Errorf("%s may import %q", dir, imp)
+			}
+		}
+	}
+	for dir, imps := range map[string][]string{
+		"internal/core":    {"crypto/hkdf", "encoding/json", "net/url", "net/netip", "io", "time"},
+		"internal/linking": {"net/url", "context", "sync"},
+	} {
+		for _, imp := range imps {
+			if byDir[dir].forbids(imp, false) {
+				t.Errorf("%s may not import %q, which it needs", dir, imp)
+			}
+		}
+	}
+	if !byDir["internal/linking"].forbids("os", true) || byDir["internal/core"].forbids("os", true) {
+		t.Error("test exceptions")
+	}
+	for src, want := range map[string]int{
+		`c := &http.Client{}`:         1,
+		`http.Get(u)`:                 1,
+		`resp, err := c.Do(req)`:      1,
+		`srv := httptest.NewServer()`: 1,
+		`// a sentence about doing`:   0,
+	} {
+		if got := len(clientCalls.FindAllString(src, -1)); got != want {
+			t.Errorf("clientCalls(%q) = %d, want %d", src, got, want)
 		}
 	}
 }
