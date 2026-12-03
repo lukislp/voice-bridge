@@ -1,9 +1,11 @@
 # link.v1
 
-What a server must offer so that a voice-bridge skill can link to it and call it. **Status: draft.
-Nothing here is frozen.** The source is [ADR 0001](../../docs/adr/0001-voice-bridge-architecture-and-contract.md)
-(accepted 2026-12-02); where this text and the ADR disagree, the ADR wins. Details the ADR leaves to
-phase 1 are marked **Open in phase 1** and are not decided here. Section 12 lists them.
+What a server must offer so that a voice-bridge skill can link to it and call it. **Status: v1.** The
+source is [ADR 0001](../../docs/adr/0001-voice-bridge-architecture-and-contract.md) (accepted
+2026-12-02); where this text and the ADR disagree, the ADR wins. The details the ADR left to phase 1
+are settled here, against the bridge's code (`internal/core/linkv1.go`, `internal/linking`,
+`skills/studyatrium`) and the StudyAtrium server (`lukislp/studylife`, PR 685). Section 12 lists how
+each point was settled.
 
 The words MUST, MUST NOT and MAY are meant in the sense of RFC 2119.
 
@@ -50,12 +52,13 @@ Rules:
    required member, a changed meaning, a removed endpoint) is a **new version**, `link.v2`, in a
    directory of its own. `link.v1` is not edited in a way that breaks a conforming implementation
    once it is frozen.
-2. **Open in phase 1:** how a server announces which contract version it implements (a member in the
-   version answer, for instance) is not specified by the ADR. Until it is, the presence of the
-   built-in client (section 4) is the only signal.
+2. A server does not announce which contract version it implements: no member of the version answer
+   carries one, and the bridge reads none. The presence of the built-in client (section 4.1) is the
+   only signal. A future `link.v2` that needs a signal adds it then.
 
-Nothing is frozen until the check of ADR 0001, section 19 (maximum token length at the first real
-linking) has passed.
+The remaining check of ADR 0001, section 19 (maximum token length at the first real linking)
+concerns the bridge's private tokens, not what a server offers. If it ever forces a change, the
+change is on the bridge side and does not touch this contract.
 
 ## 3. Discovery and version
 
@@ -65,26 +68,27 @@ An unauthenticated `GET` on the server's origin. The bridge uses it twice: to pr
 StudyAtrium server answers at the typed address (probe step 1 in section 4) and to read the server's
 time zone (at linking, and at every refresh of the bridge's access token, ADR 0001, sections 6 and 9.3).
 
-Answer: `200` with a JSON object:
+Answer: `200` with a single JSON object (nothing after it) in camelCase. The bridge ignores other
+members:
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `version` | string | The server's version. Informational. |
-| `timeZone` | string | The IANA time zone id of the server (for example `Europe/Berlin`). New in this contract. |
+| `version` | string | The server's version, 1 to 128 characters. Required: its presence proves that a server of this contract answers. Otherwise informational. |
+| `timeZone` | string or `null` | The IANA time zone id of the server (for example `Europe/Berlin`). Optional. |
 
 `timeZone` is the zone of the server's naive local timestamps. StudyAtrium assumes one time zone per
 server (ADR 0001, section 9.3), and the bridge computes every window ("today", "this week") in that
 zone. The bridge loads the zone from the embedded time zone database, so a server MUST report an id
 that database knows.
 
-A server that does not report `timeZone` yet is not refused: the bridge uses its profile's
-`default_time_zone` (`Europe/Berlin` for StudyAtrium) for that server.
+A server that does not report `timeZone` (absent, `null`, not a string, or not a well-formed zone
+name) is not refused: the bridge drops the value and uses its profile's `default_time_zone`
+(`Europe/Berlin` for StudyAtrium) for that server. StudyAtrium reports `null` when the host's zone
+has no IANA id.
 
-**Open in phase 1:** the exact JSON member names and their letter case. The ADR names `timeZone`; the
-current StudyAtrium answer has the member `version` (a .NET `VersionResponseDto`).
-
-Errors: any status other than `200`, a redirect, or a body that is not the object above makes the
-probe fail ("not a StudyAtrium server" or "not reachable", section 4). The bridge never follows a
+Errors: any status other than `200`, a redirect, or a body that is not the object above (or has no
+non-empty `version`) makes the probe fail ("not a StudyAtrium server" or "not reachable", section 4).
+At a refresh, a failed version call keeps the time zone of the old token. The bridge never follows a
 redirect.
 
 ## 4. OAuth client
@@ -107,16 +111,21 @@ callback of the bridge instance's link host (`https://<link host>/oauth/callback
 `GET /api/auth/oauth-clients/{client_id}`
 
 Used by the bridge's address check, after the version probe (ADR 0001, section 6, step 3), to learn
-that the built-in client exists and is enabled. The bridge treats `200` as "the client exists and is
-enabled" and `404` as "voice assistants are switched off on this server" (section 10).
+that the built-in client exists and is enabled. The bridge reads **only the status**, never the body:
 
-The current StudyAtrium endpoint requires a session (`SessionOnly`), because the consent screen uses
-it. The bridge calls it before any user has signed in, so the endpoint MUST answer an unauthenticated
-call for the built-in client with the status above.
+| Status | Reading by the bridge |
+| --- | --- |
+| `200` | The client exists and is enabled. |
+| `404` | Voice assistants are switched off on this server (section 10). |
+| `401`, `403` | Read the same way as `404`: the client is not offered to this caller. A server of this contract answers `404`; the bridge is tolerant of the other two. |
+| any other status | "Not a StudyAtrium server". |
 
-**Open in phase 1:** the body of the answer, whether the endpoint stays one path for both the consent
-page and the bridge's probe, and how the bridge tells "client disabled" from "not a server of this
-contract" beyond `404`. The ADR names the path and the two outcomes, not the body.
+The bridge calls the endpoint before any user has signed in, so a server MUST answer an
+unauthenticated call for the built-in client with `200` or `404`. One path serves both the consent
+page and the bridge's probe. StudyAtrium makes the info of a **built-in** client public (it is the
+same for every server and names no user); the info of a registered client still needs a session.
+Its body is the consent info of the client (`name`, `description`, `requestedScopes`, ...), which the
+consent page uses and the bridge ignores.
 
 ### 4.2 Switch
 
@@ -131,8 +140,9 @@ For this client, a new connect **adds** an API key; it never revokes the key of 
 the number of linked clients is not limited. Every key is listed on the server (in StudyAtrium:
 Connected services) with its creation date and can be revoked one by one.
 
-This differs from the other dynamic OAuth clients of today's StudyAtrium server, where re-consenting
-supersedes the previous key. It is a change to `lukislp/studylife` (phase 2 of the ADR).
+This differs from the other dynamic OAuth clients of the StudyAtrium server, where re-consenting
+supersedes the previous key. StudyAtrium implements it for the built-in client (`lukislp/studylife`,
+PR 685): the key row is written only when the assertion is redeemed at the exchange.
 
 ## 5. Connect and exchange
 
@@ -171,7 +181,14 @@ On refusal it redirects to the same `redirect_uri` with `error=access_denied` an
 bridge passes that on to Alexa as `error=access_denied` (ADR 0001, section 6, steps 5 and 6).
 
 The bridge builds the `state` and the verifier itself. The verifier is derived from a nonce inside
-the bridge's sealed `state` and is never sent to the browser (ADR 0001, section 5).
+the bridge's sealed `state` and is never sent to the browser (ADR 0001, section 5). The server does
+not see the bridge's browser binding cookie (`__Host-vb_bind`); it is set on the bridge's own host
+and is not part of this contract.
+
+In StudyAtrium the connect page's consent step posts to `POST /api/auth/connect` (session
+required; the body repeats `clientId`, `redirectUri`, `state`, the PKCE pair and the scope list the
+page showed) and redirects the browser to the `redirectTo` it returns. That call is between the
+server's own page and the server; the bridge never makes it.
 
 ### 5.2 Exchange
 
@@ -180,20 +197,23 @@ the bridge's sealed `state` and is never sent to the browser (ADR 0001, section 
 Called by the bridge, server to server, after the redirect. Unauthenticated: the assertion and the
 PKCE verifier are the only credentials.
 
-Request, a JSON object:
+Request, a JSON object (`Content-Type: application/json`, camelCase member names):
 
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `clientId` | string | The client id of section 4. |
-| `assertion` | string | The assertion from the redirect. |
+| `assertion` | string | The assertion from the redirect (1 to 4,096 printable ASCII characters). |
 | `codeVerifier` | string | The PKCE verifier, 43 characters of `base64url`, matching the `code_challenge` of the connect step. |
 
-Answer: `200` with a JSON object:
+Answer: `200` with a JSON object. The bridge ignores other members:
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `userId` | integer | The user's id on this server. |
-| `apiKey` | string | A new API key for this user and this client, bound to the client's scopes. |
+| `userId` | integer | The user's id on this server. The bridge also accepts a non-empty printable string and rejects zero and negative numbers. |
+| `apiKey` | string | A new API key for this user and this client, bound to the client's scopes (printable ASCII, bounded length). |
+
+Any status other than `200`, or an answer that does not have both members, makes linking fail with an
+error page and a retry link.
 
 Rules for the server:
 
@@ -205,10 +225,6 @@ Rules for the server:
 
 The bridge puts the key, the server's origin and the user id into a sealed token that Amazon stores.
 The bridge never stores the key itself (ADR 0001, section 4).
-
-**Open in phase 1:** the ADR says the call carries "the assertion and `v`" (the verifier). The member
-names above are those of the StudyAtrium server today (`GenericAssertionExchangeRequestDto` and its
-response). Whether the final contract keeps them, and in which letter case, is not decided here.
 
 ## 6. Whoami
 
@@ -224,8 +240,10 @@ work?
 | `401` or `403` | The key was revoked (or refused). The bridge answers `invalid_grant`, which ends the link. |
 | Timeout, network failure, `5xx` | The bridge still issues new tokens and carries over the old time zone: an unreachable server must not end a link (ADR 0001, decision Q4). |
 
-The bridge does not need the body of a `200`. The StudyAtrium server answers with the user id and the
-credential kind; the bridge reads only the status.
+The bridge reads **only the status**, never the body of a `200`, and sends the key in the header named
+by the profile's `server.api_key_header` (`X-Api-Key`). The StudyAtrium server answers a `200` with the
+user id and the credential kind (`userId`, `credential`). A client's key reaches this endpoint
+without being listed in its scopes: StudyAtrium grants `whoami` to every client.
 
 A server MUST answer `401` or `403` only when the key is revoked or invalid, never for an outage:
 the bridge ends the link on those two statuses.
@@ -255,9 +273,23 @@ exactly these calls:
 There is no delete, no edit and no timer start or stop. The key's scopes (section 4) MUST allow
 exactly these calls; a call outside the scopes answers `403`.
 
-**Open in phase 1:** the request and response bodies of these endpoints are those of the StudyAtrium
-server's existing API; this contract does not restate them. Whether they are written down here, or
-referenced by a version of the server's own API description, is not decided.
+The request and response bodies of these endpoints are those of the StudyAtrium server's existing
+API; this contract does not restate them and does not version them. It records only what the skill
+reads, so a server of another app knows what it has to provide. Every answer is JSON in camelCase,
+and a call is a failure unless its status is in the 200 range and the body decodes as the expected
+array or object (a list endpoint answers an array; elements that are not objects are skipped):
+
+| Call | Members the skill reads |
+| --- | --- |
+| `GET /api/courses` | the number of elements; for program progress `id`, `group`, `ects` |
+| `GET /api/timerstate` | `isRunning`, `isBreak` |
+| `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); times are the server's naive local times |
+| `GET /api/coursegoals` | `completedAt`; for program progress also `courseId` |
+| `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
+| `GET /api/studyprograms/{id}` | `groupEctsQuotas` (an object of group to ECTS) |
+| `GET /api/metrics/summary?program=0` | `ects.earned`, `ects.total` |
+| `GET /api/notes/search?q=`, `GET /api/notes` | the number of elements |
+| `POST /api/notes` | request `{"title": <string>, "content": <string>}`; the body of the answer is not read |
 
 How the bridge reads the answers (ADR 0001, section 9.3):
 
@@ -277,7 +309,8 @@ Summary of the statuses the bridge relies on, by endpoint:
 | --- | --- | --- |
 | `GET /api/system/version` | not `200`, redirect, other body | "Not reachable" or "not a StudyAtrium server" at linking; at refresh the old time zone is kept. |
 | `GET /api/auth/oauth-clients/{client_id}` | `200` | The client exists and is enabled. |
-| `GET /api/auth/oauth-clients/{client_id}` | `404` | Voice assistants are switched off on this server. |
+| `GET /api/auth/oauth-clients/{client_id}` | `404` (also `401`, `403`) | Voice assistants are switched off on this server. |
+| `GET /api/auth/oauth-clients/{client_id}` | other | "Not a StudyAtrium server". |
 | `GET /connect/client/{client_id}` | `error=access_denied` in the redirect | The user refused; passed on to Alexa. |
 | `POST /api/auth/assertion-exchange` | `401` | The assertion is not valid. Linking fails with an error page and a retry link. |
 | `POST /api/auth/assertion-exchange` | timeout, `5xx` | Linking fails with an error page and a retry link. |
@@ -288,8 +321,9 @@ Summary of the statuses the bridge relies on, by endpoint:
 The bridge never follows a redirect from the server (a `3xx` is a failure), and caps what it reads: 4
 KiB for the probes (version and client info), 256 KiB for API calls (ADR 0001, section 7).
 
-**Open in phase 1:** the bodies of error answers, and any problem-code vocabulary. The bridge reads
-only the status in the table above.
+The bridge reads only the status in the table above. The bodies of error answers and any problem-code
+vocabulary are not part of this contract. (StudyAtrium's connect page uses problem codes of its own,
+for instance `client-not-approved`; the bridge never sees them.)
 
 ## 9. Security requirements
 
@@ -350,9 +384,11 @@ to be reachable on port 443 from the public internet. The bridge makes the calls
    prompt (a `LinkAccount` card) on the next request, and the next refresh gets `invalid_grant`
    through `whoami`.
 
-**Open in phase 1:** the ADR says existing keys are refused while the switch is off. Whether a key is
-deleted or only refused, and so whether it works again after the switch is turned on, is not
-specified.
+A key is **refused, not deleted**: its row stays, the user can still list and revoke it, and it works
+again when the switch is turned back on. The bridge does not wait for that: its next refresh calls
+`whoami`, gets the `401` and ends the link with `invalid_grant`, so a link the bridge refreshed while
+the switch was off must be made again. A server of this contract MAY choose either way for its keys;
+the bridge only relies on the `401`.
 
 ## 11. Privacy notes
 
@@ -371,25 +407,25 @@ As far as the ADR states them (ADR 0001, section 10):
   revoke each key of this client (section 4.3).
 - A server operator can switch the whole feature off (section 10).
 
-## 12. Open in phase 1
+## 12. Points left to phase 1, and how they were settled
 
-Collected from the sections above. None of these is decided by the ADR.
+The ADR left these seven points open. Each is settled against the bridge's code and the StudyAtrium
+server; none changes a decision of the ADR.
 
-| # | Open point | Section |
-| --- | --- | --- |
-| 1 | How a server announces the contract version it implements. | 2 |
-| 2 | Exact JSON member names and letter case of the version answer (`version`, `timeZone`). | 3 |
-| 3 | The body of the client-info answer, and whether the endpoint serves both the consent page and the bridge's unauthenticated probe. | 4.1 |
-| 4 | The member names of the exchange request and response (`clientId`, `assertion`, `codeVerifier`, `userId`, `apiKey`). | 5.2 |
-| 5 | Whether the request and response bodies of the API calls are written down here or referenced. | 7 |
-| 6 | The bodies and any problem codes of error answers. | 8 |
-| 7 | Whether a key is deleted or only refused while `Alexa__Enabled` is `false`. | 10 |
+| # | Point | Settled | Section |
+| --- | --- | --- | --- |
+| 1 | How a server announces the contract version it implements. | It does not; the built-in client's presence is the signal. | 2 |
+| 2 | JSON member names and letter case of the version answer. | `version` (required) and `timeZone` (optional), camelCase. | 3 |
+| 3 | Body of the client-info answer; one path for consent page and probe. | The bridge reads only the status; one path serves both, public for a built-in client. | 4.1 |
+| 4 | Member names of the exchange request and response. | `clientId`, `assertion`, `codeVerifier`; `userId`, `apiKey`; camelCase. | 5.2 |
+| 5 | Whether the API bodies are written down here or referenced. | Referenced to the server's own API; the members the skill reads are listed. | 7 |
+| 6 | Bodies and problem codes of error answers. | Not part of the contract; the bridge reads only the status. | 8 |
+| 7 | Whether a key is deleted or only refused while `Alexa__Enabled` is `false`. | Refused, the row stays; the bridge relies only on the `401`. | 10 |
 
-## Changes to the server (phase 2 of the ADR)
+## Server implementation
 
-For an implementer: what the current StudyAtrium server (`lukislp/studylife`) does not yet do, per
-ADR 0001, section 14. This is a list of the server work this contract implies, not part of the
-contract:
+What a server needs for this contract, per ADR 0001, section 14. StudyAtrium has all of it
+(`lukislp/studylife`, PR 685):
 
 - The `Alexa__Enabled` option (default `true`) and the built-in client `studyatrium-alexa`.
 - Several keys per link for this client, listed and revocable one by one.

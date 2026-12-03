@@ -200,7 +200,7 @@ vb1.<type>.<kid>.<b64(nonce ‖ ciphertext ‖ tag)>
 
 | Type | Members | Lifetime |
 | --- | --- | --- |
-| `s` | `as` Alexa `state` (at most 1,024 bytes), `ri` index of the Alexa redirect URI in the profile, `cc` Alexa `code_challenge`, `o` server origin, `n` 16-byte nonce, `exp` | 10 minutes |
+| `s` | `as` Alexa `state` (at most 1,024 bytes), `ri` index of the Alexa redirect URI in the profile, `cc` Alexa `code_challenge`, `o` server origin, `bb` browser binding (SHA-256 of the value of the binding cookie of section 6, 32 bytes, base64url), `n` 16-byte nonce, `exp` | 10 minutes |
 | `c` | `k` server API key, `o` origin, `u` server user id, `tz` time zone, `cc`, `ri`, `iat`, `exp` | 5 minutes |
 | `a` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 1 hour (`expires_in: 3600`, Amazon's minimum) |
 | `r` | `k`, `o`, `u`, `tz`, `iat`, `exp` | 365 days, sliding: each refresh issues a new one (decision Q3) |
@@ -266,24 +266,45 @@ Alexa     ──(8)──▶ Worker ──▶ link fn  POST /oauth/token (refres
    (the built-in client exists and is enabled). Failures render the page again with a specific
    message: not reachable, not a StudyAtrium server, or "voice assistants are switched off on this
    server; ask its operator" (`Alexa__Enabled=false`).
-4. **Redirect to the server.** The bridge seals `s`, derives the verifier `v` from its nonce, and
-   answers `303` to
+4. **Redirect to the server.** The bridge draws the browser binding (32 random bytes, the cookie
+   value is their base64url form, 43 characters), seals `s` with the SHA-256 of that value as `bb`,
+   derives the verifier `v` from its nonce, and answers `303` to
    `<origin>/connect/client/<server client id>?redirect_uri=https://<link host>/oauth/callback&state=<s>&code_challenge=<S256(v)>&code_challenge_method=S256`.
+   The same response sets the binding cookie, a defence against link hijacking:
+   `Set-Cookie: __Host-vb_bind=<value>; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`
+   (no `Domain`, so the `__Host-` prefix holds; the 600 seconds match the lifetime of `s`).
 5. **Sign-in and consent on the user's server.** The user signs in on their own server (passkey or
    password) and approves the scopes. This is the existing generic connect flow
    (`studylife`, `AuthController.10.OAuthClients.cs`, PKCE S256 mandatory, exact redirect URI
    match). The server redirects to `https://<link host>/oauth/callback?state=<s>&assertion=<a>`,
    where `a` is single use and bound to the PKCE challenge. A refusal comes back as
    `error=access_denied`.
-6. **Callback.** The bridge opens `s` (AAD, expiry), recomputes `v`, and calls
+6. **Callback.** The bridge opens `s` (AAD, expiry). It then compares the SHA-256 of the incoming
+   `__Host-vb_bind` cookie with `bb` in constant time, before any redirect (a refusal from the
+   server included) and before any token exchange; a missing or different cookie is a plain error
+   page (HTTP 400, "other browser"), because the link was started in another browser. A connect
+   URL that reaches someone else therefore cannot link the sender's assistant account to the
+   receiver's server. The bridge recomputes `v`, and calls
    `POST <origin>/api/auth/assertion-exchange` with the assertion and `v`, which returns the user id
    and a new API key. In parallel it reads the server's time zone from `GET <origin>/api/system/version`
    (the server change of section 14). It seals `c` and answers `302` to the Alexa redirect URI from
-   the profile (`ri`) with `code=<c>&state=<as>`. A refusal from step 5 goes back to Alexa as
-   `error=access_denied&state=<as>`; a server failure renders an error page with a retry link.
+   the profile (`ri`) with `code=<c>&state=<as>`, and on this success clears the binding cookie
+   (`Max-Age=0`, empty value). A refusal from step 5 goes back to Alexa as
+   `error=access_denied&state=<as>` (cookie checked, not cleared); a server failure renders an
+   error page with a retry link.
+
+   The Worker passes exactly this one cookie and nothing else: on `GET /oauth/callback` it forwards
+   only `__Host-vb_bind=<value>` from the browser's `Cookie` header (a value that is empty, over 64
+   characters, outside base64url or repeated is dropped), and from the function's response it passes
+   only a `Set-Cookie` of that name with the attributes above (on `POST /oauth/authorize` and
+   `GET /oauth/callback` only). `edge/README.md` has the exact rules.
 7. **Token, authorization code.** Alexa calls `POST /oauth/token` with
    `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier` and HTTP Basic client
-   credentials. The bridge checks the client secret against every kid in the ring (constant time),
+   credentials. The function URL's SigV4 signature needs the `Authorization` header, so the Worker
+   moves the client's `Basic` value into the header `X-VB-Client-Authorization`, signs the call with
+   its own `Authorization`, and never copies a client-supplied `X-VB-*` header; the function reads
+   the credentials from `X-VB-Client-Authorization` (with `alexa.client_auth = body` they stay in
+   the form). The bridge checks the client secret against every kid in the ring (constant time),
    opens `c`, checks its expiry, that `redirect_uri` is the one at index `ri`, and that
    `S256(code_verifier) = cc`. It answers
    `{"access_token":…, "token_type":"bearer", "expires_in":3600, "refresh_token":…}` with
@@ -433,7 +454,7 @@ right now".
 | Party | Sees | Keeps (as far as the publisher configures) |
 | --- | --- | --- |
 | Amazon | Voice, transcript, intent and slot values (including note text and search terms), the bridge's spoken answers, the opaque tokens | Its own retention; not configurable by the publisher. Amazon never sees the API key or the server address in clear. |
-| Cloudflare (link host only) | The Alexa linking parameters, the typed server address, the sealed `state`, the assertion on the callback, codes, tokens, the client secret in the Basic header (TLS ends at Cloudflare) | Workers Logs and Logpush off, no storage binding; Cloudflare's own platform data is not configurable. |
+| Cloudflare (link host only) | The Alexa linking parameters, the typed server address, the sealed `state`, the binding cookie, the assertion on the callback, codes, tokens, the client secret in the Basic header (TLS ends at Cloudflare) | Workers Logs and Logpush off, no storage binding; Cloudflare's own platform data is not configurable. |
 | AWS Lambda (`eu-west-1`) | Everything in transit: slot values, the server's answers (study data), the API key in memory | Nothing: no log group, `logs:PutLogEvents` denied, no disk writes, no store. |
 | The user's server | Calls from AWS addresses with the API key; the bridge's link host as the redirect target | Its own data and the key per link (Connected services). |
 
@@ -493,7 +514,10 @@ later whether a shared module is worth it.
 | --- | --- |
 | Functions | Two per instance: `voice-bridge-<app>-skill` (Alexa trigger only, no URL) and `voice-bridge-<app>-link` (function URL). Same zip, `provided.al2023`, arm64, the binary `bootstrap` built from `cmd/<app>`, the mode chosen by an environment variable. Runtime adapter: the Lambda Web Adapter layer as in push-relay, with the Alexa event on its pass-through path (decision Q10). Memory 128 MB; timeout 7 s (skill) and 5 s (link). |
 | Entry | Skill: the Alexa trigger with `event_source_token`. Link: function URL with `AWS_IAM`, invoked only by the Worker's IAM user (`lambda:InvokedViaFunctionUrl`). |
-| Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (decision Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. Port 443 and a publicly trusted certificate, as Amazon requires. |
+| Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (decision Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. The Worker builds the
+request headers to the function from scratch: `content-type` on POST routes, `X-VB-Client-Authorization`
+on `POST /oauth/token` (section 6, step 7), the `__Host-vb_bind` cookie on `GET /oauth/callback` only
+(step 6), and the signer's headers; nothing else of the client's is forwarded. Port 443 and a publicly trusted certificate, as Amazon requires. |
 | Roles | One execution role per function under a `voice-bridge-*` permission boundary; SSM read on its own key paths only; `logs:*` denied. |
 | Keys | SSM `SecureString` under the AWS-managed key, `/voice-bridge/<app>/...`; values never in OpenTofu. |
 | Concurrency | Reserved concurrency of a few executions per function if the account quota allows; otherwise none and the throttle metric on the dashboard. |
@@ -738,3 +762,12 @@ The proposal listed fourteen open questions. The owner accepted every recommende
 - Each new app costs a skill package, a binary, an OpenTofu instance and the owner's console steps,
   but no change to the core.
 - No request logs means failures are diagnosed from typed outcomes, metrics and tests only.
+
+## Amendments
+
+- 2026-12-03: documents what the code on `main` already does, without changing a decision. The link
+  state `s` carries `bb`, the SHA-256 of a browser binding cookie `__Host-vb_bind` that
+  `POST /oauth/authorize` sets and `GET /oauth/callback` checks and clears (sections 5 and 6, steps
+  4 and 6). The Worker moves the client's `Basic` credentials of `POST /oauth/token` into the header
+  `X-VB-Client-Authorization` (section 6, step 7, and section 12). Both headers are part of the
+  edge-to-function contract in `edge/README.md`.
