@@ -1,6 +1,6 @@
 name: Rotate keys
 
-# Runs the rotation tool (cmd/rotate, docs/rotation-tool.md) of ADR 0001, section 11 for each app: it
+# Runs the rotation tool (tools/rotate, docs/rotation-tool.md) of ADR 0001, section 11 for each app: it
 # stages new link and token keys in Parameter Store and retires the old ones. It never runs on a pull
 # request or a push.
 #
@@ -179,7 +179,7 @@ jobs:
       # The tool is built from the checked-out commit, so what runs is what was reviewed. No prebuilt
       # binary is downloaded.
       - name: Build the rotation tool
-        run: go build -trimpath -o "$RUNNER_TEMP/rotate" ./cmd/rotate
+        run: go build -trimpath -o "$RUNNER_TEMP/rotate" ./tools/rotate
 
       # GitHub disables scheduled workflows after 60 days without repository activity. This is a
       # warning on the next run, not a failure; a calendar reminder is the backstop for a schedule

@@ -241,7 +241,7 @@ check the event once before you rely on it.
 ### Rotation
 
 The link and token keys rotate every 90 days with the kid and activation hour approach of ADR 0001, section 11, by
-the rotation tool (`cmd/rotate`, [docs/rotation-tool.md](../rotation-tool.md)) and its workflow `Rotate keys`. The
+the rotation tool (`tools/rotate`, [docs/rotation-tool.md](../rotation-tool.md)) and its workflow `Rotate keys`. The
 steps that let it run are in section 10. The first key set of each type (the commands above) is always created by
 hand: the tool refuses to start from nothing.
 
@@ -407,11 +407,11 @@ after a day without errors.
 
 The bootstrap can create one rotation role per app (`rotation_apps`), trusted from the GitHub environment
 `rotation-APP`. The deploy role cannot create it (it may not touch access keys, on purpose). The rotation tool
-(`cmd/rotate`) and the `Rotate keys` workflow use it for the **link and token keys only**. What the role can do:
+(`tools/rotate`) and the `Rotate keys` workflow use it for the **link and token keys only**. What the role can do:
 manage the access keys of exactly one IAM user, `PREFIX-APP-edge` (not used yet: the tool does not rotate
 the edge credential, see [docs/rotation-tool.md](../rotation-tool.md)); write and delete, never read,
-`/PREFIX/APP/{link,token}/*`; list parameter names (the tool lists the kids with `DescribeParameters`, which returns names and types, never a
-value); read the function URL configuration of `PREFIX-APP-*`; publish to the alarm topic `PREFIX-APP-alarms`. It is
+`/PREFIX/APP/{link,token}/*`; list parameter names (the tool lists the kids with `DescribeParameters`, which
+returns names and types, never a value); read the function URL configuration of `PREFIX-APP-*`; publish to the alarm topic `PREFIX-APP-alarms`. It is
 denied overwriting a key parameter, every SSM read and `kms:Decrypt`, and every SSM action on `client-secret`. The
 deploy role is denied every change to it. The tool needs no permission that the role lacks, so this change alters no
 IAM policy.

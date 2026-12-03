@@ -1,6 +1,6 @@
 # Key rotation tool
 
-The tool `cmd/rotate` and the workflow `Rotate keys` rotate the **link key** and the **token key** of an
+The tool `tools/rotate` and the workflow `Rotate keys` rotate the **link key** and the **token key** of an
 instance (ADR 0001, section 4 and section 11). It copies the design of the rotation tool of
 `lukislp/push-relay` (ADR 0002 there, decision Q9 here) and keeps its invariants. The owner steps that let it run
 are in [docs/ops/aws-setup.md](ops/aws-setup.md), section 10.
@@ -11,6 +11,11 @@ What it does **not** do:
 - The **edge credential** (the access key of the IAM user `voice-bridge-APP-edge` and the Worker secret) is not
   rotated yet. push-relay's tool does it with a Cloudflare API token and a credential fingerprint in the Worker's
   health answer; neither exists in this repository, so that part is a separate change.
+
+The tool lives under `tools/`, not `cmd/`, on purpose: it runs in CI, never in the deployed functions, and it prints
+its findings to the job log and writes the job summary by design. `internal/claimscheck` scans `cmd/`, `internal/`
+and `skills/` for code that logs, prints or writes a file, because the bridge itself does none of that
+([privacy claims](privacy-claims.md), B1 and B2); the tool's output names kids and times only, never a key.
 
 ## How a key reaches the functions
 
@@ -67,6 +72,7 @@ a test:
 The bridge runs in one region, so the partial-write cases between regions cannot occur in production. The planner
 and the executor keep them (they take a list of regions; the command line takes one) because they are the design
 that push-relay proved, and a test of the executor covers the undo of a first copy after a failed second write.
+
 ## Running it
 
 ```text
@@ -115,6 +121,6 @@ rotate alert -app APP -alarm-topic-arn ARN -run-url URL
 | AWS adapter | `internal/adapters/awsrotate` | standard library, the shared signer |
 | Output adapter | `internal/adapters/ghactions` | standard library, ports |
 | Key source | `internal/adapters/ssmkeys` | standard library, the shared signer |
-| Wiring | `cmd/rotate`, `cmd/studyatrium` | everything |
+| Wiring | `tools/rotate`, `cmd/studyatrium` | everything |
 
 The import rules are enforced by `.golangci.yml` (depguard) and `internal/architecture`.
