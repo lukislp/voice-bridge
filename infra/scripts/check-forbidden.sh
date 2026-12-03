@@ -104,7 +104,7 @@ if [ "${#scan_dirs[@]}" -gt 0 ] && grep -rniE --include='*.tf' 'studyatrium|stud
 fi
 
 # The AWS account id stays out of the repository. AWS does not treat it as a secret, but this repository is public
-# and the id is supplied at run time (the repository variable TF_VAR_account_id, masked in the workflow logs).
+# and the id is supplied at run time (the repository secret AWS_ACCOUNT_ID, masked by GitHub in the workflow logs).
 # Every tracked file of the repository is read when the check runs inside a git work tree (the self-test trees
 # are plain directories and are read whole). A 12-digit number that stands alone, as in an ARN or after
 # account_id =, must be one of the obvious placeholders below or a public AWS-owned id. The id found is never
@@ -136,7 +136,7 @@ while IFS=: read -r path line id; do
 done <<< "$account_hits"
 if [ "$account_bad" -ne 0 ]; then
   status=1
-  echo "::error::an AWS account id that is not a placeholder is in a tracked file (see above); keep it in the repository variable TF_VAR_account_id and in files outside the repository"
+  echo "::error::an AWS account id that is not a placeholder is in a tracked file (see above); keep it in the repository secret AWS_ACCOUNT_ID and in files outside the repository"
 fi
 
 if [ "$status" -eq 0 ]; then
