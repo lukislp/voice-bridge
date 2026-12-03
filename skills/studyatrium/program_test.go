@@ -279,3 +279,17 @@ func TestProgramProgressHelperIsTolerant(t *testing.T) {
 		t.Errorf("non-object quotas = %d of %d", c, tot)
 	}
 }
+
+func TestParallelRecoversAPanic(t *testing.T) {
+	e := &env{ctx: context.Background()}
+	err := e.parallel(
+		func(*env) error { panic("boom") },
+		func(*env) error { return nil },
+	)
+	if !errors.Is(err, errPanicked) {
+		t.Fatalf("err = %v, want errPanicked", err)
+	}
+	if err := e.parallel(func(*env) error { return nil }); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+}

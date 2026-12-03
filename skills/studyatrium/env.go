@@ -118,6 +118,9 @@ func getObject(e *env, path string, query url.Values) (object, error) {
 	return get[object](e, path, query)
 }
 
+// errPanicked is the failure of a parallel call that panicked.
+var errPanicked = errors.New("studyatrium: a parallel call panicked")
+
 // parallel runs the functions concurrently. The first failure cancels the context the others
 // see and is returned; nil when every function succeeded.
 func (e *env) parallel(fns ...func(*env) error) error {
@@ -135,13 +138,23 @@ func (e *env) parallel(fns ...func(*env) error) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := fn(&child); err != nil {
+			fail := func(err error) {
 				mu.Lock()
 				if first == nil {
 					first = err
 					cancel()
 				}
 				mu.Unlock()
+			}
+			// A panic in one call must not take the function down: the core recovers the
+			// skill's own goroutine only, not the ones started here.
+			defer func() {
+				if r := recover(); r != nil {
+					fail(errPanicked)
+				}
+			}()
+			if err := fn(&child); err != nil {
+				fail(err)
 			}
 		}()
 	}
