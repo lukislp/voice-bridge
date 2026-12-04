@@ -16,7 +16,7 @@
           "description": "Frag nach deinen Kursen, deinem Fokus-Timer, deiner Lernzeit, deiner nächsten Lernsession, deinen Lernzielen und Studiengängen oder lege eine Notiz an. Der Skill spricht mit deinem eigenen StudyAtrium-Server.",
           "examplePhrases": [
             "Alexa, öffne study atrium",
-            "Alexa, frag study atrium wie lange ich diese Woche gelernt habe",
+            "Alexa, frag study atrium wie lange habe ich diese Woche gelernt",
             "Alexa, sag study atrium erstelle eine Notiz Mathe wiederholen"
           ],
           "keywords": ["studium", "lernen", "timer", "notizen"]
@@ -29,7 +29,7 @@
           "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programs, or create a note. The skill talks to your own StudyAtrium server.",
           "examplePhrases": [
             "Alexa, open study atrium",
-            "Alexa, ask study atrium how long I studied this week",
+            "Alexa, ask study atrium how long have I studied this week",
             "Alexa, tell study atrium to create a note review math"
           ],
           "keywords": ["study", "learning", "timer", "notes"]
@@ -42,7 +42,7 @@
           "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programmes, or create a note. The skill talks to your own StudyAtrium server.",
           "examplePhrases": [
             "Alexa, open study atrium",
-            "Alexa, ask study atrium how long I studied this week",
+            "Alexa, ask study atrium how long have I studied this week",
             "Alexa, tell study atrium to create a note revise maths"
           ],
           "keywords": ["study", "revision", "timer", "notes"]
