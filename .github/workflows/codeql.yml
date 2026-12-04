@@ -1,6 +1,6 @@
 name: CodeQL
 
-# Code scanning of the Go code and the workflows. Runs on pull requests, on main and weekly, so
+# Code scanning of the Go code, the TypeScript of the edge Worker and the workflows. Runs on pull requests, on main and weekly, so
 # a new query finds old code too. The repository's CodeQL default setup must stay off while this
 # workflow exists (the two cannot run side by side).
 on:
@@ -33,6 +33,8 @@ jobs:
           - language: go
             build-mode: autobuild
           - language: actions
+            build-mode: none
+          - language: javascript-typescript
             build-mode: none
     steps:
       - name: Harden Runner

@@ -707,7 +707,7 @@ run "rotation_role_cannot_touch_the_client_secret_path" {
   }
 }
 
-run "rotation_role_manages_access_keys_of_the_edge_user_only" {
+run "rotation_role_reads_access_keys_of_the_edge_user_only" {
   command = apply
 
   variables {
@@ -717,11 +717,18 @@ run "rotation_role_manages_access_keys_of_the_edge_user_only" {
   assert {
     condition = anytrue([
       for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
-      s.Effect == "Allow" && s.Sid == "EdgeUserKeysOnly"
+      s.Effect == "Allow" && s.Sid == "EdgeUserKeysReadOnly"
       && s.Resource == "arn:aws:iam::123456789012:user/voice-bridge-example-app-edge"
-      && toset(s.Action) == toset(["iam:ListAccessKeys", "iam:CreateAccessKey", "iam:UpdateAccessKey", "iam:DeleteAccessKey", "iam:GetAccessKeyLastUsed"])
+      && toset(s.Action) == toset(["iam:ListAccessKeys", "iam:GetAccessKeyLastUsed"])
     ])
-    error_message = "Access key actions must be allowed on exactly the one edge user."
+    error_message = "Only the read-only access key actions may be allowed, on exactly the one edge user."
+  }
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
+      s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : contains(["iam:CreateAccessKey", "iam:UpdateAccessKey", "iam:DeleteAccessKey"], a)])
+    ])
+    error_message = "The rotation role must not create, change or delete access keys: the tool does not rotate the edge credential."
   }
   assert {
     condition = alltrue([

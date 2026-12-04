@@ -566,8 +566,8 @@ resource "aws_iam_role_policy" "deploy" {
 }
 
 # Rotation roles: one per app, created here because the deploy role cannot create a role that may touch access
-# keys. Each one rotates the Worker's access key and stages and retires the rotating keys (link and token) of
-# exactly one app, and can never read a key. The client secret stays manual (ADR 0001, section 4).
+# keys. Each one stages and retires the rotating keys (link and token) of exactly one app, can only read (not
+# create or delete) the Worker's access keys, and can never read a key value. The client secret stays manual (ADR 0001, section 4).
 locals {
   rotation_role_names = { for app in var.rotation_apps : app => "${var.name_prefix}-${app}-rotate" }
   rotation_role_arns  = { for app, name in local.rotation_role_names : app => "arn:aws:iam::${var.account_id}:role/${name}" }
@@ -605,7 +605,7 @@ resource "aws_iam_role" "rotate" {
   for_each = local.rotation_role_names
 
   name                 = each.value
-  description          = "Assumed by GitHub Actions through OIDC to rotate the edge access key and the rotating keys of one app. Writes keys, never reads them."
+  description          = "Assumed by GitHub Actions through OIDC to rotate the rotating keys of one app. Writes keys, never reads them. Cannot create or delete access keys."
   max_session_duration = 3600
   tags                 = var.tags
 
@@ -636,13 +636,12 @@ resource "aws_iam_role_policy" "rotate" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "EdgeUserKeysOnly"
-        Effect = "Allow"
-        Action = [
-          "iam:ListAccessKeys", "iam:CreateAccessKey", "iam:UpdateAccessKey", "iam:DeleteAccessKey",
-          "iam:GetAccessKeyLastUsed",
-        ]
-        Resource = "arn:aws:iam::${var.account_id}:user/${var.name_prefix}-${each.key}-edge"
+        # Read only. The tool does not rotate the edge credential yet, so creating, deactivating and deleting
+        # the edge user's access keys is not granted; add it with the edge rotation, not before.
+        Sid      = "EdgeUserKeysReadOnly"
+        Effect   = "Allow"
+        Action   = ["iam:ListAccessKeys", "iam:GetAccessKeyLastUsed"]
+        Resource ="arn:aws:iam::${var.account_id}:user/${var.name_prefix}-${each.key}-edge"
       },
       {
         # Metadata only, never values. DescribeParameters has no resource-level permissions.

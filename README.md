@@ -24,23 +24,29 @@ Every privacy statement about the bridge has a row, with its evidence and its te
 
 ## Status
 
-Phase 1 (core, ports, skill; no cloud). Nothing is deployed yet. The architecture
-and the account-linking contract are in
-[ADR 0001](docs/adr/0001-voice-bridge-architecture-and-contract.md). The first
-instance is the Amazon Alexa skill of StudyAtrium.
+Live since 2026-12-03: the first instance, the Amazon Alexa skill of StudyAtrium,
+runs on AWS Lambda behind a Cloudflare Worker (`voice.studyatrium.app`). The core,
+the skill, the infrastructure code, the edge Worker and the key rotation tool are in
+this repository. The architecture and the account-linking contract are in
+[ADR 0001](docs/adr/0001-voice-bridge-architecture-and-contract.md).
 
 ## Layout
 
 | Path | Content |
 | --- | --- |
-| `internal/core` | The domain, no I/O: sealed tokens (`vb1.<type>.<kid>.<b64>`, AES-256-GCM), key rings and kids, PKCE, the server address rules, the link.v1 messages, the profile, locales. `internal/core/alexa` holds the Alexa request and response model and its verification. |
+| `internal/core` | The domain, no I/O: sealed tokens (`vb1.<type>.<kid>.<b64>`, AES-256-GCM), key rings and kids, PKCE, the server address rules, the link.v1 messages, the profile, locales. `internal/core/alexa` holds the Alexa request and response model and its verification (the assistant's message model is part of the core, ADR 0001 section 2; the adapters only carry it). |
 | `internal/ports` | The interfaces the layers meet at: clock, key source, resolver, upstream, and the `Skill` port. |
 | `internal/linking` | Account linking: authorize page, address check, callback, token endpoint. |
 | `internal/voice` | One skill request: verify, open the access token, run the skill, render. |
-| `internal/adapters` | `safehttp` (the guarded client toward users' servers), `httpserver` (link endpoints), `alexa` (event path), `keys` (env, file), `keyrings`, `system`. |
+| `internal/adapters` | `safehttp` (the guarded client toward users' servers), `httpserver` (link endpoints), `alexa` (event path), `keys` (env, file), `ssmkeys` (Parameter Store), `keyrings`, `awsrotate` (rotation against AWS), `ghactions`, `system`. |
 | `internal/architecture` | Tests that guard the layering. |
+| `internal/rotation`, `internal/rotationports`, `internal/rotator`, `tools/` | Key rotation: the planner, its ports, the use case, the tool and the checks of its workflow ([docs/rotation-tool.md](docs/rotation-tool.md)). |
+| `internal/claimscheck` | Keeps the privacy register ([docs/privacy-claims.md](docs/privacy-claims.md)) in sync with the code. |
 | `skills/studyatrium` | The StudyAtrium skill: intents, texts, profile, Alexa skill package. |
 | `cmd/studyatrium` | The binary of the StudyAtrium instance; the only place that names a skill. |
+| `edge/` | The Cloudflare Worker in front of the link function (routing, abuse limits, SigV4); see [edge/README.md](edge/README.md). |
+| `infra/` | OpenTofu: bootstrap, modules and the live configuration of the AWS side; see [infra/README.md](infra/README.md). |
+| `docs/`, `contract/` | ADRs, runbooks, the privacy register and the link.v1 contract. |
 
 The core imports the standard library only and knows no app; nothing under
 `internal/` imports a skill. `golangci-lint` (depguard) and the architecture

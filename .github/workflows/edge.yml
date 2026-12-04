@@ -3,12 +3,15 @@ name: edge
 # Checks for the Cloudflare Worker under edge/: types, lint, the log-settings check, tests in the
 # Workers runtime, a deploy dry run that proves it bundles, and a dependency audit. There is no
 # deploy job; the owner deploys by hand (docs/ops/cloudflare-setup.md).
+#
+# The workflow runs on every pull request, so that its checks always report a status and can be
+# required (a workflow that a path filter keeps from starting would leave a required check
+# pending forever). The job edge-changes looks at the files of the pull request; when none of
+# them is relevant, edge-lint and edge-test are skipped, and GitHub counts a skipped job as
+# passed. The check names to require are edge-changes, edge-lint and edge-test: edge-changes
+# is required too, so a failed look cannot let the skipped jobs through.
 on:
   pull_request:
-    paths:
-      - "edge/**"
-      - "docs/ops/cloudflare-setup.md"
-      - ".github/workflows/edge.yml"
   push:
     branches: [main]
     paths:
@@ -36,7 +39,51 @@ env:
   CI: "true"
 
 jobs:
+  edge-changes:
+    name: edge-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The default working directory of this workflow (edge/) is not needed here.
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Anything but a pull request (push to main, manual run) always runs the checks.
+      - name: Does the pull request touch the edge Worker?
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          relevant=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed="$(git diff --name-only "$BASE_SHA" HEAD)"
+            if grep -Eq '^(edge/|docs/ops/cloudflare-setup\.md$|\.github/workflows/edge\.yml$)' <<< "$changed"; then
+              relevant=true
+            else
+              relevant=false
+            fi
+          fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+          echo "edge checks relevant: $relevant"
+
   edge-lint:
+    needs: edge-changes
+    if: needs.edge-changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -70,6 +117,8 @@ jobs:
         run: pnpm check:logs
 
   edge-test:
+    needs: edge-changes
+    if: needs.edge-changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

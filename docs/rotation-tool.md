@@ -112,7 +112,7 @@ rotate alert -app APP -alarm-topic-arn ARN -run-url URL
   needs the AWS credentials, so a run that fails before them (the OIDC login, for example a wrong role ARN or a
   broken trust) raises no alert: the only notice is GitHub's own failure mail for the workflow run.
 - `tools/rotateworkflow` tests the file: no artifact upload, no shell trace, no `--debug`, no `GITHUB_ENV`, no secret
-  reference, only actions pinned to a commit.
+  reference other than `AWS_ROTATION_ROLE_ARN`, only actions pinned to a commit.
 
 ## Where the code is
 

@@ -3,8 +3,14 @@ name: Infra
 # Checks for the OpenTofu code under infra/. Nothing here can reach AWS: init
 # runs without a backend and the tests use a mocked provider.
 #
-# The job names are the check names a branch rule would require:
-# infra-lint, infra-test.
+# The job names are the check names a branch rule requires: infra-changes, infra-lint,
+# infra-test.
+#
+# The workflow runs on every pull request, so that its checks always report a status and can be
+# required (a workflow that a path filter keeps from starting would leave a required check
+# pending forever). The job infra-changes looks at the files of the pull request; when none of
+# them is relevant, infra-lint and infra-test are skipped, and GitHub counts a skipped job as
+# passed. infra-changes is required too, so a failed look cannot let the skipped jobs through.
 on:
   push:
     branches: [main]
@@ -14,11 +20,6 @@ on:
       - ".github/workflows/deploy-infra.yml"
       - "docs/**"
   pull_request:
-    paths:
-      - "infra/**"
-      - ".github/workflows/infra.yml"
-      - ".github/workflows/deploy-infra.yml"
-      - "docs/**"
   workflow_dispatch:
 
 # A newer push to the same PR or branch supersedes the running check.
@@ -38,8 +39,48 @@ env:
   TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.plugin-cache
 
 jobs:
+  infra-changes:
+    name: infra-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Anything but a pull request (push to main, manual run) always runs the checks.
+      - name: Does the pull request touch infra, docs or these workflows?
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          relevant=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed="$(git diff --name-only "$BASE_SHA" HEAD)"
+            if grep -Eq '^(infra/|docs/|\.github/workflows/(infra|deploy-infra)\.yml$)' <<< "$changed"; then
+              relevant=true
+            else
+              relevant=false
+            fi
+          fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+          echo "infra checks relevant: $relevant"
+
   infra-lint:
     name: infra-lint
+    needs: infra-changes
+    if: needs.infra-changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -130,6 +171,8 @@ jobs:
 
   infra-test:
     name: infra-test
+    needs: infra-changes
+    if: needs.infra-changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

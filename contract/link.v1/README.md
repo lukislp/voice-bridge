@@ -297,9 +297,12 @@ How the bridge reads the answers (ADR 0001, section 9.3):
 | --- | --- |
 | `401` | A `LinkAccount` card: the user links again. |
 | `403` | A hint to check the skill's permissions on the server (a missing scope). |
-| Timeout (3 s per call) or `5xx` | "Your server is not reachable right now." |
+| Timeout (4.5 s per call) or `5xx` | "Your server is not reachable right now." |
 
-The request budget of a whole skill answer is 6 seconds.
+The request budget of a whole skill answer is 6 seconds. A server SHOULD answer within 3 seconds, so the
+bridge has headroom; the bridge waits up to 4.5 seconds for one call (`timeouts.server_call_ms` of the
+bridge's profile). Linking (the address check and the assertion exchange together) has a budget of 8.5
+seconds (`timeouts.link_budget_ms`).
 
 ## 8. Errors
 
