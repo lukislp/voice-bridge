@@ -72,8 +72,13 @@ the dashboard. Its expression is in [the runbook](../docs/ops/cloudflare-setup.m
 - The token route answers 503 itself when the function does not answer within 4.3 s (Amazon allows 4.5 s). There
   is no second attempt for any route: the Worker cannot know whether the function already ran.
 - A platform answer of the function URL (a refused signature, a throttle: it carries `x-amzn-errortype`) and a
-  `502`, `503` or `504` from the function become the Worker's own 503, so no AWS text reaches a browser. The
-  token route then answers JSON `{"error":"temporarily_unavailable"}`; other routes a short plain text.
+  `502`, `503` or `504` without the marker `X-VB-Origin: link` become the Worker's own 503, so no AWS text
+  reaches a browser. The token route then answers JSON `{"error":"temporarily_unavailable"}`; other routes a
+  short plain text.
+- The link function sets `X-VB-Origin: link` on every answer it writes itself. Such an answer passes through
+  with its own status, even `502`/`503`/`504`: the address page with an error hint, the callback error page
+  and the "assistants are turned off" page are deliberate and tell the user what to do. The marker is a
+  signal only (not on the allow-list, never forwarded), and the platform cannot add it to its own errors.
 - Redirects of the function (the `303` to the user's server, the `302` to Alexa) are returned as they are.
 - Response headers are passed by allow-list: `content-type`, `cache-control`, `pragma`, `location`, `retry-after`,
   `www-authenticate`, `content-security-policy`, `referrer-policy`, `x-content-type-options`, `x-frame-options`,

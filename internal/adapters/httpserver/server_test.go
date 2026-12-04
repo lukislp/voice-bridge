@@ -91,6 +91,8 @@ func assertSecureHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 		"Referrer-Policy":        "no-referrer",
 		"X-Content-Type-Options": "nosniff",
 		"X-Frame-Options":        "DENY",
+		// The edge passes a 502/503/504 page through only with this marker (edge/README.md).
+		"X-VB-Origin": "link",
 	}
 	for k, v := range want {
 		if got := rec.Header().Get(k); got != v {
@@ -189,6 +191,22 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 			rec := do(t, h, tc.method, tc.path, tc.ct, strings.NewReader(tc.body), nil)
 			assertSecureHeaders(t, rec)
 		})
+	}
+}
+
+func TestOriginMarkerOnDeliberateGatewayStatusPages(t *testing.T) {
+	for _, status := range []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		page := addressPage()
+		page.Status = status
+		f := &fakeLinking{authorize: page, callback: page}
+		h := New(f)
+		for _, path := range []string{PathAuthorize, PathCallback} {
+			rec := do(t, h, http.MethodGet, path, "", nil, nil)
+			if rec.Code != status {
+				t.Fatalf("%s status = %d, want %d", path, rec.Code, status)
+			}
+			assertSecureHeaders(t, rec)
+		}
 	}
 }
 

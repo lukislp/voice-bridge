@@ -92,6 +92,9 @@ func secureHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
+		// Marks the answer as this function's own, so the edge can tell a deliberate 502/503
+		// page from a platform error. The edge reads it and never forwards it.
+		h.Set("X-VB-Origin", "link")
 		next.ServeHTTP(w, r)
 	})
 }

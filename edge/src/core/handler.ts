@@ -12,8 +12,21 @@ import type { AppConfig } from "./types.js";
 
 const NO_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
-/** Answers that mean the function could not run the request: the Worker answers 503 itself. */
+/**
+ * Statuses that can also come from the platform in front of the function (a crash, a gateway timeout).
+ * Without the origin marker below they mean the function could not run the request: the Worker
+ * answers 503 itself.
+ */
 const FUNCTION_FAILURE_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * The link function sets this on every answer it writes itself (`secureHeaders` in the Go HTTP
+ * adapter). The platform cannot add it to its own error answers, so it tells a deliberate page
+ * (the address page with its error hint, the callback error page, "assistants are turned off") from a
+ * platform failure that merely reuses the same status. It is a signal only and is never forwarded.
+ */
+const FUNCTION_ORIGIN_HEADER = "x-vb-origin";
+const FUNCTION_ORIGIN_VALUE = "link";
 
 /**
  * Lambda sets `x-amzn-errortype` on answers the platform itself generates (a refused signature, a
@@ -37,9 +50,10 @@ function timeoutFor(route: Route, config: AppConfig): number {
 }
 
 function functionAnswer(result: Extract<UpstreamResult, { kind: "response" }>, route: Route): Response | null {
+  const answeredByFunction = result.headers.get(FUNCTION_ORIGIN_HEADER) === FUNCTION_ORIGIN_VALUE;
   if (
     result.headers.has(PLATFORM_ERROR_HEADER) ||
-    FUNCTION_FAILURE_STATUSES.has(result.status) ||
+    (FUNCTION_FAILURE_STATUSES.has(result.status) && !answeredByFunction) ||
     result.status < 200
   ) {
     return null;
