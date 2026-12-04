@@ -131,6 +131,25 @@ func TestBuildRoutesPerMode(t *testing.T) {
 	}
 }
 
+// TestHealthzReportsMissingKeys: without keys the health check answers 503 in every mode, so the
+// Lambda Web Adapter's readiness check fails the start (a function error the alarm counts) and the
+// status page sees it; with keys it is 200 (TestBuildModes).
+func TestHealthzReportsMissingKeys(t *testing.T) {
+	for _, mode := range []string{ModeSkill, ModeLink, ModeLocal} {
+		t.Run(mode, func(t *testing.T) {
+			deps := testDeps(idleUpstream{})
+			deps.Environ = func() []string { return nil }
+			h, err := build(Config{Mode: mode, KeySource: KeySourceEnv, EventPath: "/events"}, deps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := status(t, h, http.MethodGet, "/healthz"); got != http.StatusServiceUnavailable {
+				t.Errorf("/healthz without keys = %d, want 503", got)
+			}
+		})
+	}
+}
+
 // TestBuildWithTheSSMKeySource: the wiring accepts the ssm source in every mode. Building makes no
 // request: the source reads the parameters on the first key use, which this test never reaches.
 func TestBuildWithTheSSMKeySource(t *testing.T) {

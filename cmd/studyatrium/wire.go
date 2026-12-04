@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 	_ "time/tzdata" // the function has no zone files; skills load the server's zone by name
 
 	"github.com/lukislp/voice-bridge/internal/adapters/alexa"
@@ -190,6 +192,13 @@ func build(c Config, d Deps) (http.Handler, error) {
 		need = keyrings.Need{Link: true, Token: true, ClientSecrets: true}
 	}
 	cache := keyrings.New(source, profile.Instance(), need, d.Clock, 0, 0)
+	// The health check loads the keys: see httpserver.Health.
+	ready := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, keyrings.FirstLoadTimeout+time.Second)
+		defer cancel()
+		_, err := cache.KeySet(ctx)
+		return err
+	}
 
 	mux := http.NewServeMux()
 	if c.Mode != ModeLink {
@@ -204,10 +213,10 @@ func build(c Config, d Deps) (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		mux.Handle("/", httpserver.New(l))
+		mux.Handle("/", httpserver.New(l, httpserver.WithReady(ready)))
 	}
 	if c.Mode == ModeSkill {
-		mux.HandleFunc(httpserver.PathHealth, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
+		mux.Handle(httpserver.PathHealth, httpserver.Health(ready))
 	}
 	return mux, nil
 }

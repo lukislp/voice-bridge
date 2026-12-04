@@ -729,6 +729,22 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestHealthzFollowsReadiness(t *testing.T) {
+	notReady := WithReady(func(context.Context) error { return errors.New("keys unavailable") })
+	rec := do(t, New(&fakeLinking{}, notReady), http.MethodGet, PathHealth, "", nil, nil)
+	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != "unavailable\n" {
+		t.Errorf("not ready: healthz = %d %q", rec.Code, rec.Body.String())
+	}
+	ready := WithReady(func(context.Context) error { return nil })
+	if rec := do(t, New(&fakeLinking{}, ready), http.MethodGet, PathHealth, "", nil, nil); rec.Code != http.StatusOK {
+		t.Errorf("ready: healthz = %d", rec.Code)
+	}
+	// The cause is never named.
+	if strings.Contains(rec.Body.String(), "keys") {
+		t.Error("the health answer names the cause")
+	}
+}
+
 func TestWriteJSONMarshalFailure(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeJSON(rec, http.StatusOK, make(chan int))
