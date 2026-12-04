@@ -107,7 +107,13 @@
         },
         {
           "name": "SearchNotesIntent",
-          "slots": [{ "name": "SearchQuery", "type": "AMAZON.SearchQuery" }],
+          "slots": [
+            {
+              "name": "SearchQuery",
+              "type": "AMAZON.SearchQuery",
+              "samples": ["{SearchQuery}", "for {SearchQuery}", "about {SearchQuery}"]
+            }
+          ],
           "samples": [
             "search notes for {SearchQuery}",
             "search my notes about {SearchQuery}",
@@ -130,7 +136,13 @@
         },
         {
           "name": "CreateNoteIntent",
-          "slots": [{ "name": "NoteContent", "type": "AMAZON.SearchQuery" }],
+          "slots": [
+            {
+              "name": "NoteContent",
+              "type": "AMAZON.SearchQuery",
+              "samples": ["{NoteContent}"]
+            }
+          ],
           "samples": [
             "create a note {NoteContent}",
             "take a note {NoteContent}",
@@ -170,6 +182,51 @@
           ]
         }
       ]
-    }
+    },
+    "dialog": {
+      "delegationStrategy": "SKILL_RESPONSE",
+      "intents": [
+        {
+          "name": "SearchNotesIntent",
+          "delegationStrategy": "ALWAYS",
+          "confirmationRequired": false,
+          "prompts": {},
+          "slots": [
+            {
+              "name": "SearchQuery",
+              "type": "AMAZON.SearchQuery",
+              "elicitationRequired": true,
+              "confirmationRequired": false,
+              "prompts": { "elicitation": "Elicit.Slot.SearchNotesIntent.SearchQuery" }
+            }
+          ]
+        },
+        {
+          "name": "CreateNoteIntent",
+          "delegationStrategy": "ALWAYS",
+          "confirmationRequired": false,
+          "prompts": {},
+          "slots": [
+            {
+              "name": "NoteContent",
+              "type": "AMAZON.SearchQuery",
+              "elicitationRequired": true,
+              "confirmationRequired": false,
+              "prompts": { "elicitation": "Elicit.Slot.CreateNoteIntent.NoteContent" }
+            }
+          ]
+        }
+      ]
+    },
+    "prompts": [
+      {
+        "id": "Elicit.Slot.SearchNotesIntent.SearchQuery",
+        "variations": [{ "type": "PlainText", "value": "What exactly should I search your notes for?" }]
+      },
+      {
+        "id": "Elicit.Slot.CreateNoteIntent.NoteContent",
+        "variations": [{ "type": "PlainText", "value": "What should I note down for you?" }]
+      }
+    ]
   }
 }

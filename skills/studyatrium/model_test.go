@@ -53,6 +53,171 @@ type model struct {
 	} `json:"interactionModel"`
 }
 
+// dialogModel is the dialog part of an interaction model: the slots Alexa elicits itself, with
+// their prompts and the slot samples an answer to a prompt is matched against.
+type dialogModel struct {
+	InteractionModel struct {
+		LanguageModel struct {
+			Intents []struct {
+				Name  string `json:"name"`
+				Slots []struct {
+					Name    string   `json:"name"`
+					Type    string   `json:"type"`
+					Samples []string `json:"samples"`
+				} `json:"slots"`
+			} `json:"intents"`
+		} `json:"languageModel"`
+		Dialog struct {
+			DelegationStrategy string `json:"delegationStrategy"`
+			Intents            []struct {
+				Name               string `json:"name"`
+				DelegationStrategy string `json:"delegationStrategy"`
+				Slots              []struct {
+					Name                string `json:"name"`
+					Type                string `json:"type"`
+					ElicitationRequired bool   `json:"elicitationRequired"`
+					Prompts             struct {
+						Elicitation string `json:"elicitation"`
+					} `json:"prompts"`
+				} `json:"slots"`
+			} `json:"intents"`
+		} `json:"dialog"`
+		Prompts []struct {
+			ID         string `json:"id"`
+			Variations []struct {
+				Type  string `json:"type"`
+				Value string `json:"value"`
+			} `json:"variations"`
+		} `json:"prompts"`
+	} `json:"interactionModel"`
+}
+
+// elicitedSlots are the slots Alexa asks for itself (auto delegation), by intent, with the text
+// of the skill that asks the same question when the slot still arrives empty.
+var elicitedSlots = map[string]struct {
+	slot string
+	ask  func(*texts.Texts) string
+}{
+	"SearchNotesIntent": {"SearchQuery", func(t *texts.Texts) string { return t.SearchNotesAsk }},
+	"CreateNoteIntent":  {"NoteContent", func(t *texts.Texts) string { return t.CreateNoteAsk }},
+}
+
+// TestDialogModel keeps the dialog model consistent: in every locale exactly the slots of
+// elicitedSlots are elicited by Alexa (auto delegation for their intents only), each with a
+// prompt that exists, says what the skill's own question says, and slot samples that let a bare
+// answer fill the slot.
+func TestDialogModel(t *testing.T) {
+	for _, locale := range modelLocales {
+		t.Run(locale, func(t *testing.T) {
+			var m dialogModel
+			readJSON(t, filepath.Join("skill-package", "interactionModels", "custom", locale+".json"), &m)
+			im := m.InteractionModel
+			tx := texts.For(locale)
+
+			// Auto delegation only where a slot is elicited: every other intent keeps its
+			// requests going to the skill.
+			if im.Dialog.DelegationStrategy != "SKILL_RESPONSE" {
+				t.Errorf("skill delegation strategy = %q, want SKILL_RESPONSE", im.Dialog.DelegationStrategy)
+			}
+			prompts := map[string]string{}
+			for _, p := range im.Prompts {
+				if _, dup := prompts[p.ID]; dup {
+					t.Errorf("prompt %s is defined twice", p.ID)
+				}
+				if len(p.Variations) == 0 {
+					t.Errorf("prompt %s has no variation", p.ID)
+					continue
+				}
+				for _, v := range p.Variations {
+					if v.Type != "PlainText" || strings.TrimSpace(v.Value) == "" {
+						t.Errorf("prompt %s has the variation %+v", p.ID, v)
+					}
+				}
+				prompts[p.ID] = p.Variations[0].Value
+			}
+
+			used := map[string]bool{}
+			seen := map[string]bool{}
+			for _, in := range im.Dialog.Intents {
+				want, ok := elicitedSlots[in.Name]
+				if !ok {
+					t.Errorf("dialog intent %s is not in elicitedSlots", in.Name)
+					continue
+				}
+				seen[in.Name] = true
+				if in.DelegationStrategy != "ALWAYS" {
+					t.Errorf("%s delegation strategy = %q, want ALWAYS", in.Name, in.DelegationStrategy)
+				}
+				if len(in.Slots) != 1 || in.Slots[0].Name != want.slot || !in.Slots[0].ElicitationRequired {
+					t.Errorf("%s dialog slots = %+v, want %s elicited", in.Name, in.Slots, want.slot)
+					continue
+				}
+				id := in.Slots[0].Prompts.Elicitation
+				used[id] = true
+				text, ok := prompts[id]
+				switch {
+				case !ok:
+					t.Errorf("%s.%s: elicitation prompt %q does not exist", in.Name, want.slot, id)
+				case text != want.ask(tx):
+					t.Errorf("%s.%s: prompt %q differs from the skill's question %q", in.Name, want.slot, text, want.ask(tx))
+				}
+				checkSlotSamples(t, im.LanguageModel.Intents, in.Name, want.slot, in.Slots[0].Type)
+			}
+			for name := range elicitedSlots {
+				if !seen[name] {
+					t.Errorf("%s has no dialog model", name)
+				}
+			}
+			for id := range prompts {
+				if !used[id] {
+					t.Errorf("prompt %s is used by no slot", id)
+				}
+			}
+		})
+	}
+}
+
+// checkSlotSamples asserts that the elicited slot exists in the language model with the dialog's
+// type and has slot samples, each with the slot (Amazon allows a slot sample without a carrier
+// phrase for AMAZON.SearchQuery, unlike an intent sample).
+func checkSlotSamples(t *testing.T, intents []struct {
+	Name  string `json:"name"`
+	Slots []struct {
+		Name    string   `json:"name"`
+		Type    string   `json:"type"`
+		Samples []string `json:"samples"`
+	} `json:"slots"`
+}, intent, slot, typ string) {
+	t.Helper()
+	for _, in := range intents {
+		if in.Name != intent {
+			continue
+		}
+		for _, s := range in.Slots {
+			if s.Name != slot {
+				continue
+			}
+			if s.Type != typ {
+				t.Errorf("%s.%s: type %s in the language model, %s in the dialog", intent, slot, s.Type, typ)
+			}
+			if len(s.Samples) == 0 {
+				t.Errorf("%s.%s has no slot samples: a bare answer would not fill it", intent, slot)
+			}
+			for _, sample := range s.Samples {
+				refs := slotRef.FindAllStringSubmatch(sample, -1)
+				if len(refs) != 1 || refs[0][1] != slot {
+					t.Errorf("%s.%s: slot sample %q must contain exactly {%s}", intent, slot, sample, slot)
+				}
+				if !sampleChars.MatchString(slotRef.ReplaceAllString(sample, "x")) {
+					t.Errorf("%s.%s: slot sample %q has characters Alexa does not accept", intent, slot, sample)
+				}
+			}
+			return
+		}
+	}
+	t.Errorf("the language model has no slot %s.%s", intent, slot)
+}
+
 func readJSON(t *testing.T, path string, into any) {
 	t.Helper()
 	raw, err := os.ReadFile(path) //nolint:gosec // a path below the skill package

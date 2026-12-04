@@ -133,7 +133,4 @@ func TestTolerantReaders(t *testing.T) {
 	if _, ok := idKey(nil); ok {
 		t.Error("idKey(nil)")
 	}
-	if n, ok := programID(" 12 "); n != 12 || !ok {
-		t.Errorf("programID = %d, %v", n, ok)
-	}
 }

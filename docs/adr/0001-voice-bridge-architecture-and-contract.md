@@ -419,7 +419,7 @@ All calls carry the header `X-Api-Key` and go to the origin inside the access to
 | `NextSessionIntent` | - | `GET /api/sessions` |
 | `CourseGoalsIntent` | - | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | - | `GET /api/studyprograms` |
-| `ProgramProgressIntent` | `ProgramName` | `GET /api/studyprograms`, then in parallel `GET /api/studyprograms/{id}`, `GET /api/courses`, `GET /api/coursegoals`, `GET /api/metrics/summary?program=0` |
+| `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>` |
 | `NotesOverviewIntent` | - | `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |

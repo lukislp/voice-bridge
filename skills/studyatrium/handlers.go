@@ -128,60 +128,53 @@ func (e *env) studyPrograms() ports.SkillResponse {
 	return e.answer(e.t.ProgramsList(len(programs), strings.Join(names, ", ")))
 }
 
+// programProgress answers the ECTS progress of a study program from the server's metrics
+// summary, which computes it for every program the way the app shows it. Without a program
+// name it answers for the active program (the summary without a program parameter); with one,
+// it finds the program in the list first, and takes the only program when there is just one.
 func (e *env) programProgress() ports.SkillResponse {
-	query := e.req.SlotValue("ProgramName")
-	if strings.TrimSpace(query) == "" {
-		return e.ask(e.t.ProgramProgressAsk)
-	}
-	programs, err := getObjects(e, "/api/studyprograms", nil)
-	if err != nil {
-		return e.failed(err)
-	}
-	program := findProgramByName(programs, query)
-	if program == nil {
-		return e.answer(e.t.ProgramNotFound(query))
-	}
-
+	query := strings.TrimSpace(e.req.SlotValue("ProgramName"))
 	var (
-		name             string
-		completed, total int
+		params url.Values // none: the active program
+		name   string     // the spoken fallback when the summary names no program
 	)
-	if program["id"] == nil {
-		// The built-in program has no database row and so no id for /api/studyprograms/{id}:
-		// its ECTS progress is only available from the metrics summary. program=0 resolves the
-		// built-in program on the server whichever program is active.
-		name = textOr(program, "name", query)
-		summary, err := getObject(e, summaryPath, url.Values{"program": {"0"}})
+	if query != "" {
+		programs, err := getObjects(e, "/api/studyprograms", nil)
 		if err != nil {
 			return e.failed(err)
 		}
-		ects, _ := summary["ects"].(object)
-		completed, _ = truncate(ects["earned"])
-		total, _ = truncate(ects["total"])
-	} else {
-		id, ok := programID(program["id"])
+		var program object
+		switch {
+		case len(programs) == 0:
+			return e.answer(e.t.ProgramsNone)
+		case len(programs) == 1:
+			program = programs[0]
+		default:
+			program = findProgramByName(programs, query)
+		}
+		if program == nil {
+			return e.answer(e.t.ProgramNotFound(query))
+		}
+		param, ok := programParam(program["id"])
 		if !ok {
 			return e.failed(errUnavailable)
 		}
-		var (
-			detail  object
-			courses []object
-			goals   []object
-		)
-		err := e.parallel(
-			func(e *env) (err error) {
-				detail, err = getObject(e, "/api/studyprograms/"+strconv.Itoa(id), nil)
-				return
-			},
-			func(e *env) (err error) { courses, err = getObjects(e, "/api/courses", nil); return },
-			func(e *env) (err error) { goals, err = getObjects(e, "/api/coursegoals", nil); return },
-		)
-		if err != nil {
-			return e.failed(err)
-		}
-		completed, total = programProgress(detail, courses, goals)
-		name = textOr(detail, "name", query)
+		params, name = url.Values{"program": {param}}, textOr(program, "name", query)
 	}
+
+	summary, err := getObject(e, summaryPath, params)
+	if err != nil {
+		return e.failed(err)
+	}
+	if p, _ := summary["program"].(object); truthy(p["name"]) {
+		name = text(p["name"])
+	}
+	if name == "" {
+		return e.failed(errUnavailable) // the summary always names its program
+	}
+	ects, _ := summary["ects"].(object)
+	completed, _ := truncate(ects["earned"])
+	total, _ := truncate(ects["total"])
 
 	if total == 0 {
 		return e.answer(e.t.ProgramProgressZero(name))
@@ -189,13 +182,22 @@ func (e *env) programProgress() ports.SkillResponse {
 	return e.answer(e.t.ProgramProgress(completed, total, name))
 }
 
-// programID reads a program id from the server's JSON (a number, or a numeric string).
-func programID(v any) (int, bool) {
-	if s, ok := v.(string); ok {
-		n, err := strconv.Atoi(strings.TrimSpace(s))
-		return n, err == nil
+// programParam is the summary's program parameter for a program id from the server's JSON (a
+// number, or a numeric string): its id, or "0" for the built-in program, which has no id and
+// which program=0 resolves on the server whichever program is active.
+func programParam(v any) (string, bool) {
+	if v == nil {
+		return "0", true
 	}
-	return truncate(v)
+	id, ok := truncate(v)
+	if s, isString := v.(string); isString {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		id, ok = n, err == nil
+	}
+	if !ok || id <= 0 {
+		return "", false
+	}
+	return strconv.Itoa(id), true
 }
 
 func (e *env) searchNotes() ports.SkillResponse {

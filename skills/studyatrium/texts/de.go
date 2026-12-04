@@ -4,8 +4,9 @@ package texts
 var german = func() Texts {
 	t := Texts{
 		FollowupReprompt: "Sonst noch etwas?",
-		Welcome:          "Willkommen bei Study Atrium. Sag zum Testen einfach: sag hallo.",
-		TestOK:           "Verbindung funktioniert. Study Atrium ist bereit.",
+		Welcome: "Willkommen bei Study Atrium. Du kannst nach deiner Lernzeit, deinen Kursen, deiner nächsten " +
+			"Lernsession oder deinen Notizen fragen. Was möchtest du wissen?",
+		TestOK: "Verbindung funktioniert. Study Atrium ist bereit.",
 		NotLinked: "Dafür muss dein StudyAtrium-Konto erst verknüpft werden. " +
 			"Ich habe dir dazu einen Link in der Alexa-App geschickt.",
 		ExpiredLink: "Deine Verknüpfung ist abgelaufen. Bitte verbinde dein StudyAtrium-Konto " +
@@ -22,7 +23,6 @@ var german = func() Texts {
 		NextSessionNone:    "Du hast aktuell keine geplante Lernsession in StudyAtrium.",
 		GoalsNone:          "Du hast aktuell keine Lernziele in StudyAtrium angelegt.",
 		ProgramsNone:       "Du hast aktuell keinen Studiengang in StudyAtrium angelegt.",
-		ProgramProgressAsk: "Für welchen Studiengang möchtest du den Fortschritt wissen?",
 		SearchNotesAsk:     "Wonach genau soll ich in deinen Notizen suchen?",
 		NotesNone:          "Du hast aktuell keine Notizen in StudyAtrium.",
 		CreateNoteAsk:      "Was soll ich mir für dich notieren?",
