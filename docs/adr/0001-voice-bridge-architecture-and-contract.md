@@ -259,7 +259,7 @@ Alexa     ──(8)──▶ Worker ──▶ link fn  POST /oauth/token (refres
    It is mobile friendly, has no pop-ups and no JavaScript alerts, loads nothing from another domain
    (fonts and icon are served from the link host), and shows its own errors (Amazon's login page
    rules). The Alexa parameters travel as hidden fields. Headers: a strict
-   `Content-Security-Policy`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+   `Content-Security-Policy`, `Referrer-Policy: same-origin`, `Cache-Control: no-store`.
 3. **Address check.** `POST /oauth/authorize` re-validates every Alexa parameter, normalises and
    validates the address (section 7), then probes the server: `GET <origin>/api/system/version`
    (proves a StudyAtrium server answers) and `GET <origin>/api/auth/oauth-clients/<server client id>`

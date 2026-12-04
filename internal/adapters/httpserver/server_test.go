@@ -88,7 +88,7 @@ func assertSecureHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
 	want := map[string]string{
 		"Cache-Control":          "no-store",
-		"Referrer-Policy":        "no-referrer",
+		"Referrer-Policy":        "same-origin",
 		"X-Content-Type-Options": "nosniff",
 		"X-Frame-Options":        "DENY",
 		// The edge passes a 502/503/504 page through only with this marker (edge/README.md).
