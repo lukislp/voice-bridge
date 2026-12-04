@@ -67,5 +67,5 @@ maintenance branches.
   secret scanning with push protection is on.
 - Every GitHub Action is pinned to a full commit SHA, workflows start from read-only token
   permissions, and CI runners restrict outbound traffic.
-- Dependency review and the OpenSSF Scorecard run on the repository; CodeQL and `govulncheck`
-  follow with the Go code.
+- Dependency review, the OpenSSF Scorecard, `govulncheck` and CodeQL (Go, the TypeScript of the edge Worker and the
+  workflows) run on the repository.

@@ -109,7 +109,12 @@ push-relay):
    push-relay's `check-forbidden.sh` rule for modules).
 6. `cmd/<app>` is the only place that names a skill. It wires the core, the adapters, the skill and
    the profile.
-7. Every adapter of a port passes that port's contract tests.
+7. Every adapter of a port passes that port's contract tests. Status (2026-12-04): done for the one port with
+   more than one adapter, `KeySource` (env, file and ssm): `internal/portstest.KeySourceContract`, called from each
+   adapter's tests. It found one real gap on its first run (the ssm source's "no keys" error did not match
+   `ports.ErrNoKeys`), fixed with it. Deferred for `Upstream`, `Resolver` and `Clock`: each has exactly one
+   production adapter (`safehttp`, the system resolver, `system`), so a shared suite would restate that adapter's own
+   tests without catching a difference between adapters. The suite for a port is written with its second adapter.
 
 The `Skill` port (sketch, to be settled in phase 1):
 

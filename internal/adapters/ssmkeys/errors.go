@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/lukislp/voice-bridge/internal/ports"
 )
 
 // Kind classifies an error of the adapter. Callers branch on it with errors.Is
@@ -143,8 +145,12 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.cause }
 
 // Is makes errors.Is(err, ErrThrottled) work: an *Error matches a sentinel of
-// the same Kind.
+// the same Kind, and a KindNoKeys error also matches ports.ErrNoKeys, which the key port
+// (ports.KeySource) requires of every key source that holds no key of the type.
 func (e *Error) Is(target error) bool {
+	if target == ports.ErrNoKeys {
+		return e.Kind == KindNoKeys
+	}
 	t, ok := target.(*Error)
 	if !ok || t == nil {
 		return false

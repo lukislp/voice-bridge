@@ -224,6 +224,15 @@ section 10, claims E1 to E3):
 - TLS ends at Cloudflare: for the duration of a request it handles the Alexa linking parameters, the typed server
   address, the sealed `state`, the assertion on the callback, codes, tokens and the client secret in the Basic
   header. The Worker does not log or store them.
+- Network Error Logging (NEL). It is a feature of the zone, not of the Worker: Cloudflare adds `Report-To` and `NEL`
+  response headers (reporting endpoint `a.nel.cloudflare.com`), seen on `voice.studyatrium.app`. A browser that
+  supports NEL then reports a failed request at network level (DNS, TCP, TLS, a dropped connection) to Cloudflare.
+  By the NEL specification such a report holds the URL of the failed request, including its query string, the server
+  address, protocol, method, error type and timing; Cloudflare also sees the sender's IP address and user agent. On
+  the callback the query holds the sealed `state` and the one-time assertion. The exact content of Cloudflare's
+  reports is not documented by Cloudflare and is not verified here. The owner can switch it off for the zone in the
+  dashboard (Network, Network Error Logging); the header then disappears. Check the response headers of
+  `/healthz` after the change.
 
 ## 8. Alerting
 

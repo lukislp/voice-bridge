@@ -95,7 +95,7 @@ const TOKEN: Route = {
 const STATIC: Route = { ...BASE, id: "static", method: "GET", maxBodyBytes: 0, limiter: "static" };
 const HEALTH: Route = { ...BASE, id: "health", method: "GET", maxBodyBytes: 0, limiter: "health" };
 
-/** `/static/` followed by one to three plain segments, as the function's fonts and icon need. */
+/** `/static/` followed by one to three plain segments, for the function's assets (today only `/static/style.css`; the prefix leaves room for more). */
 const STATIC_PATH = /^\/static\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}){0,2}$/;
 
 /** The exact paths the Worker answers, and the routes (one per method) behind each. */

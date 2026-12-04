@@ -103,8 +103,9 @@ if [ "${#scan_dirs[@]}" -gt 0 ] && grep -rniE --include='*.tf' 'studyatrium|stud
   status=1
 fi
 
-# The AWS account id stays out of the repository. AWS does not treat it as a secret, but this repository is public
-# and the id is supplied at run time (the repository secret AWS_ACCOUNT_ID, masked by GitHub in the workflow logs).
+# The AWS account id is kept out of the tracked files for tidiness. It is treated as public (owner decision
+# 2026-12-04: AWS does not consider it secret, it is in the early git history, and no security property relies on it
+# staying hidden). It is supplied at run time (the repository secret AWS_ACCOUNT_ID, masked by GitHub in the logs).
 # Every tracked file of the repository is read when the check runs inside a git work tree (the self-test trees
 # are plain directories and are read whole). A 12-digit number that stands alone, as in an ARN or after
 # account_id =, must be one of the obvious placeholders below or a public AWS-owned id. The id found is never

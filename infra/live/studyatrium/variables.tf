@@ -7,7 +7,7 @@ variable "app_id" {
 }
 
 variable "account_id" {
-  description = "AWS account id (12 digits). Supplied by the owner through the GitHub environment variable TF_VAR_account_id; never committed."
+  description = "AWS account id (12 digits). Supplied by the Deploy infra workflow from the repository secret AWS_ACCOUNT_ID (TF_VAR_account_id); not committed."
   type        = string
 }
 

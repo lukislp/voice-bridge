@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukislp/voice-bridge/internal/core"
 	"github.com/lukislp/voice-bridge/internal/ports"
+	"github.com/lukislp/voice-bridge/internal/portstest"
 )
 
 // Every key here is TEST ONLY: a repeated byte.
@@ -76,6 +77,51 @@ func both(t *testing.T, keys map[string]map[string]string, run func(t *testing.T
 	}
 	t.Run("env", func(t *testing.T) { run(t, envSource(vars...)) })
 	t.Run("file", func(t *testing.T) { run(t, fileSource(t, files)) })
+}
+
+// contractKeys turns the contract's key bytes into the stored text of this package.
+func contractKeys(kids map[string][]byte) map[string]string {
+	out := map[string]string{}
+	for kid, k := range kids {
+		out[kid] = base64.StdEncoding.EncodeToString(k)
+	}
+	return out
+}
+
+// TestEnvIsAKeySource and TestFileIsAKeySource run the shared contract of the key port (ADR 0001,
+// section 2, rule 7).
+func TestEnvIsAKeySource(t *testing.T) {
+	portstest.KeySourceContract(t, portstest.KeySourceAdapter{
+		New: func(_ *testing.T, keyType string, kids map[string][]byte, _ int) ports.KeySource {
+			var vars []string
+			for kid, v := range contractKeys(kids) {
+				vars = append(vars, EnvPrefix+strings.ToUpper(strings.ReplaceAll(keyType, "-", "_"))+"__"+kid+"="+v)
+			}
+			return envSource(vars...)
+		},
+		NewMalformed: func(_ *testing.T, keyType, kid, value string, _ int) ports.KeySource {
+			return envSource(EnvPrefix + strings.ToUpper(strings.ReplaceAll(keyType, "-", "_")) + "__" + kid + "=" + value)
+		},
+	})
+}
+
+func TestFileIsAKeySource(t *testing.T) {
+	portstest.KeySourceContract(t, portstest.KeySourceAdapter{
+		New: func(t *testing.T, keyType string, kids map[string][]byte, _ int) ports.KeySource {
+			files := map[string]string{}
+			for kid, v := range contractKeys(kids) {
+				files[keyType+"/"+kid] = v
+			}
+			if len(files) == 0 {
+				// A directory of the type with no file in it is the "no keys" case of this source.
+				files[keyType+"/.keep"] = ""
+			}
+			return fileSource(t, files)
+		},
+		NewMalformed: func(t *testing.T, keyType, kid, value string, _ int) ports.KeySource {
+			return fileSource(t, map[string]string{keyType + "/" + kid: value})
+		},
+	})
 }
 
 func TestBothSourcesReturnEveryKidOfTheTypeAndNothingElse(t *testing.T) {

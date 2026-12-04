@@ -10,9 +10,10 @@ Conventions used below:
 - `APP` is the app id (first app: `studyatrium`).
 - `PREFIX` is `voice-bridge` (the default `name_prefix`).
 - One region: `eu-west-1`. The account is the one that push-relay already uses.
-- `ACCOUNT_ID` is the 12-digit id of that account. **It is never written into this repository**, in no file, example
-  or document: AWS does not treat it as a secret, but the repository is public and the id is supplied at run time
-  (section 7: repository secret `AWS_ACCOUNT_ID`, which GitHub masks in every log line). CI refuses a tracked file that
+- `ACCOUNT_ID` is the 12-digit id of that account. **Owner decision of 2026-12-04: the id is treated as public.** AWS
+  does not consider it secret, it is in the early git history, and no security property relies on it staying hidden.
+  It is still kept out of tracked files and masked in the logs, for tidiness only: the workflow reads it from the
+  repository secret `AWS_ACCOUNT_ID` (section 7), which GitHub masks in every log line. CI refuses a tracked file that
   holds a 12-digit number other than an obvious placeholder (`infra/scripts/check-forbidden.sh`). Read it from your
   own credentials when a command below needs it:
 
@@ -332,11 +333,12 @@ gh variable set TF_VAR_skill_id     --body "amzn1.ask.skill.<uuid>"
 # gh variable set TF_VAR_link_reserved_concurrency  --body "2"
 ```
 
-The account id is a repository secret although AWS does not count it as one. A variable is printed in the
-header of every step from the first one on (the job's environment), before any `::add-mask::` step can run, and the
-first deploy showed the id there in the public logs. A secret is masked by GitHub in every line from the start,
-including inside role ARNs. It stays out of the repository as well; the bootstrap tfvars file (section 3) is the other
-place it lives, outside the repository. If an earlier run printed it, delete that run's logs.
+The account id is a repository secret (`AWS_ACCOUNT_ID`, not a variable and not per environment) although AWS does not
+count it as one; it is treated as public (see the conventions at the top) and the secret is a tidiness measure. A
+variable is printed in the header of every step from the first one on (the job's environment), before any
+`::add-mask::` step can run, and the first deploy showed the id there in the public logs. A secret is masked by
+GitHub in every line from the start, including inside role ARNs. The bootstrap tfvars file (section 3) is the
+other place it lives, outside the repository. Security never relies on the id being unknown.
 
 The pipeline authenticates through OIDC only; AWS credentials are never stored. Until these variables exist, the
 workflow stops at its first steps, and without the passphrase secret the plan job stops before it signs in to AWS.
@@ -387,37 +389,41 @@ one, add up `tofu output alarm_count` of every app of both projects.
 
 The Worker signs requests with the access key of the IAM user `PREFIX-APP-edge`, created by OpenTofu without a key (a
 key resource would put the secret into the state). The deploy role is explicitly denied `iam:CreateAccessKey`, so
-only the owner can do this. The Worker itself (`edge/`) is not part of this change (ADR 0001, section 18, item 12),
-so there is nothing yet to hand the key to; do this step when the edge exists. The command shape, without an
-intermediate variable, history entry or log line:
+only the owner can do this: the rotation role cannot create or delete access keys either.
+The Worker (`edge/`) exists and takes the key as its secret `AWS_CREDENTIALS` (a JSON object with the members
+`access_key_id` and `secret_access_key`; see `docs/ops/cloudflare-setup.md`, section 3). The key is handed over with
+`wrangler secret bulk` from a private temporary file that is removed at once, without an intermediate variable, history
+entry or log line. Run it from `edge/`; `wrangler.APP.json` is the Worker configuration of the app:
 
 ```sh
 U=voice-bridge-studyatrium-edge
 ( umask 077
   f="$(mktemp)"
-  aws iam create-access-key --user-name "$U" --output json > "$f"
-  jq -c '{access_key_id: .AccessKey.AccessKeyId, secret_access_key: .AccessKey.SecretAccessKey}' "$f" \
-    | wrangler secret put AWS_CREDENTIALS
+  aws iam create-access-key --user-name "$U" --output json \
+    | jq -c '{AWS_CREDENTIALS: ({access_key_id: .AccessKey.AccessKeyId, secret_access_key: .AccessKey.SecretAccessKey} | tojson)}' \
+    > "$f"
+  pnpm exec wrangler secret bulk "$f" -c wrangler.studyatrium.json
   shred -u "$f" 2>/dev/null || rm -f "$f"
 )
 ```
 
-The Worker's secret name and format follow the edge change (TODO there). An IAM user can hold two keys, so a manual
-rotation has no gap: create the second key, check that signed calls work, set the old key `Inactive`, delete it
-after a day without errors.
+Check `/healthz` of the Worker: its `credential` fingerprint must show the new key. An IAM user can hold two keys, so a
+manual rotation has no gap: create the second key, hand it over, check that signed calls work and the fingerprint
+changed, set the old key `Inactive`, delete it after a day without errors.
 
 ## 10. Key rotation role (optional, owner only)
 
 The bootstrap can create one rotation role per app (`rotation_apps`), trusted from the GitHub environment
 `rotation-APP`. The deploy role cannot create it (it may not touch access keys, on purpose). The rotation tool
 (`tools/rotate`) and the `Rotate keys` workflow use it for the **link and token keys only**. What the role can do:
-manage the access keys of exactly one IAM user, `PREFIX-APP-edge` (not used yet: the tool does not rotate
-the edge credential, see [docs/rotation-tool.md](../rotation-tool.md)); write and delete, never read,
+list the access keys of exactly one IAM user, `PREFIX-APP-edge`, and read when each was last used (read only: the
+tool does not rotate the edge credential, see [docs/rotation-tool.md](../rotation-tool.md), so the role cannot create,
+deactivate or delete an access key; that right comes with the edge rotation); write and delete, never read,
 `/PREFIX/APP/{link,token}/*`; list parameter names (the tool lists the kids with `DescribeParameters`, which
 returns names and types, never a value); read the function URL configuration of `PREFIX-APP-*`; publish to the
 alarm topic `PREFIX-APP-alarms`. It is denied overwriting a key parameter, every SSM read and `kms:Decrypt`, and
 every SSM action on `client-secret`. The deploy role is denied every change to it. The tool needs no permission that
-the role lacks, so this change alters no IAM policy.
+the role lacks. After a change to the role's policy, the owner applies the bootstrap again (section 3).
 
 Steps, in this order. Do them after the first key set of each type exists (section 5) and the functions run with
 `VB_KEY_SOURCE=ssm`:

@@ -233,7 +233,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$PLAN_PASSPHRASE" ]; then
-            echo "::error::secret PLAN_ENCRYPTION_PASSPHRASE is not set in the production environment: the saved plan holds every variable value and must never be uploaded unencrypted"
+            echo "::error::secret PLAN_ENCRYPTION_PASSPHRASE is not set in the plan environment: the saved plan holds every variable value and must never be uploaded unencrypted"
             exit 1
           fi
           if ! [[ "$PLAN_PASSPHRASE" =~ ^[A-Za-z0-9]{24,}$ ]]; then
