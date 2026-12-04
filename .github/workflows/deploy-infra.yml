@@ -49,9 +49,9 @@ on:
           linux/arm64 and packs it as bootstrap with the skills/<app>/profile.json
           of the app (infra/scripts/build-package.sh). stub is an inert
           placeholder that answers nothing, for the first deploy before the
-          binary exists. The default is stub until go.mod and cmd/<app> exist.
+          binary exists; choosing it on a live instance takes the skill down.
         required: true
-        default: stub
+        default: build
         type: choice
         options:
           - build

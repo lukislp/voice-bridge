@@ -33,8 +33,12 @@ import (
 const (
 	defaultDialTimeout = 3 * time.Second
 	defaultTimeout     = 3 * time.Second
-	maxAddrsPerHost    = 16
-	userAgent          = "voice-bridge"
+	// transportCeiling bounds the TLS handshake and the wait for the response headers. It is only
+	// a backstop: every call carries its own deadline (ports.ServerCall.Timeout, the profile's
+	// server_call_ms), which is what applies. A fixed 3 s here used to cut a 4.5 s call short.
+	transportCeiling = 8 * time.Second
+	maxAddrsPerHost  = 16
+	userAgent        = "voice-bridge"
 )
 
 // errRefused marks a dial that the address rules refused.
@@ -78,8 +82,8 @@ func New(opts Options) (*Client, error) {
 		Proxy:                  nil, // never a proxy from the environment
 		DialContext:            c.dial,
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: opts.RootCAs},
-		TLSHandshakeTimeout:    defaultTimeout,
-		ResponseHeaderTimeout:  defaultTimeout,
+		TLSHandshakeTimeout:    transportCeiling,
+		ResponseHeaderTimeout:  transportCeiling,
 		MaxIdleConns:           16,
 		MaxIdleConnsPerHost:    2,
 		IdleConnTimeout:        30 * time.Second,

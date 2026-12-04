@@ -256,6 +256,23 @@ func TestTimeout(t *testing.T) {
 	}
 }
 
+// The call's own deadline applies, not a fixed transport limit: a server that answers after
+// 3.5 s is fine for a call that allows 4.5 s (the profile's server_call_ms).
+func TestTheCallDeadlineGovernsNotTheTransport(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits 3.5 s")
+	}
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(3500 * time.Millisecond)
+		_, _ = io.WriteString(w, "{}")
+	})
+	call := get(t, "/slow")
+	call.Timeout = 4500 * time.Millisecond
+	if _, err := f.client.Call(context.Background(), call); err != nil {
+		t.Fatalf("a 3.5 s answer within a 4.5 s call failed: %v", err)
+	}
+}
+
 func TestTLSIsRequiredAndVerified(t *testing.T) {
 	// A certificate for another name: refused.
 	f := newFixture(t, nil)
