@@ -46,7 +46,7 @@ const baseProfile = `{
   },
   "locales": {"supported": ["de-DE", "en-US", "en-GB"], "fallback": "en-US"},
   "default_time_zone": "Europe/Berlin",
-  "timeouts": {"server_call_ms": 3000, "request_budget_ms": 6000, "refresh_budget_ms": 2500, "token_deadline_ms": 4000}
+  "timeouts": {"server_call_ms": 3000, "request_budget_ms": 6000, "refresh_budget_ms": 2500, "token_deadline_ms": 4000, "link_budget_ms": 8000}
 }`
 
 func profileWith(t *testing.T, mutate func(m map[string]any)) *core.Profile {

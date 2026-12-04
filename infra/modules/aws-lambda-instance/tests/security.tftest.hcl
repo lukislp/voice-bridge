@@ -374,8 +374,8 @@ run "runtime_is_arm64_provided_al2023_with_the_official_adapter_layer" {
     error_message = "ADR 0001, section 12: 128 MB."
   }
   assert {
-    condition     = aws_lambda_function.this["skill"].timeout == 7 && aws_lambda_function.this["link"].timeout == 5
-    error_message = "ADR 0001, section 12: timeout 7 s (skill) and 5 s (link)."
+    condition     = aws_lambda_function.this["skill"].timeout == 7 && aws_lambda_function.this["link"].timeout == 10
+    error_message = "ADR 0001, section 12: timeout 7 s (skill) and 10 s (link; the profile's link budget of 8.5 s answers inside it)."
   }
   assert {
     condition     = aws_lambda_function.this["skill"].filename == aws_lambda_function.this["link"].filename

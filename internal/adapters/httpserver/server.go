@@ -39,7 +39,7 @@ var staticFiles embed.FS
 // Linking is the part of the linking service this adapter calls.
 type Linking interface {
 	Authorize(q url.Values) linking.Result
-	Submit(ctx context.Context, form url.Values) linking.Result
+	Submit(ctx context.Context, form url.Values, src linking.Source) linking.Result
 	Callback(ctx context.Context, q url.Values, bindCookie string) linking.Result
 	Token(ctx context.Context, req linking.TokenRequest) linking.TokenResult
 	ValidRedirect(loc string) bool
@@ -144,7 +144,8 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		h.write(w, r, h.svc.Submit(r.Context(), form))
+		src := linking.Source{Origin: r.Header.Get("Origin"), FetchSite: r.Header.Get("Sec-Fetch-Site")}
+		h.write(w, r, h.svc.Submit(r.Context(), form, src))
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)

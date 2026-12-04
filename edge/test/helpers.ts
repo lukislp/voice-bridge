@@ -119,8 +119,17 @@ export function rig(options: { config?: Record<string, unknown>; script?: Script
 
 export const FORM = "application/x-www-form-urlencoded";
 
+/** The origin of the link host: what a browser sends as `Origin` when the address form posts to itself. */
+export const OWN_ORIGIN = `https://${HOST}`;
+
+/**
+ * A form POST. The address form post (`/oauth/authorize`) carries the `Origin` of the page it comes
+ * from, as a browser sends it, unless a test passes its own `origin` (or `sec-fetch-site`).
+ */
 export function post(path: string, body: BodyInit = "a=b", headers: Record<string, string> = {}): Request {
-  return new Request(`https://${HOST}${path}`, { method: "POST", body, headers: { "content-type": FORM, ...headers } });
+  const own: Record<string, string> =
+    path.split("?")[0] === "/oauth/authorize" && !("origin" in headers) && !("sec-fetch-site" in headers) ? { origin: OWN_ORIGIN } : {};
+  return new Request(`https://${HOST}${path}`, { method: "POST", body, headers: { "content-type": FORM, ...own, ...headers } });
 }
 
 export function get(path: string, headers: Record<string, string> = {}): Request {

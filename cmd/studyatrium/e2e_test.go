@@ -148,6 +148,10 @@ func (fl *flow) postForm(path string, form url.Values, user, secret string, skip
 		fl.t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if path == "/oauth/authorize" {
+		// What the edge forwards for a post from the link page itself.
+		req.Header.Set("Origin", "https://voice.studyatrium.app")
+	}
 	if user != "" {
 		req.SetBasicAuth(url.QueryEscape(user), url.QueryEscape(secret))
 	}
@@ -283,6 +287,17 @@ func TestEndToEndLinkingAndSkillRequest(t *testing.T) {
 	form := url.Values{"address": {"Study.MyServer.org"}}
 	for k, v := range authorize {
 		form[k] = v
+	}
+	// A post that does not come from the link page itself is refused and sets no cookie.
+	foreign, err := http.NewRequest(http.MethodPost, fl.base+"/oauth/authorize", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	foreign.Header.Set("Origin", "https://evil.example.com")
+	resp, _ = fl.do(foreign, true)
+	if resp.StatusCode != http.StatusForbidden || len(resp.Cookies()) != 0 || resp.Header.Get("Location") != "" {
+		t.Fatalf("cross-site submit = %d, cookies %v", resp.StatusCode, resp.Cookies())
 	}
 	resp, _ = fl.postForm("/oauth/authorize", form, "", "", true)
 	if resp.StatusCode != http.StatusSeeOther {

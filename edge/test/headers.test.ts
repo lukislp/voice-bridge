@@ -7,7 +7,7 @@ import {
   pickResponseHeaders,
 } from "../src/core/headers.js";
 import { matchRoute } from "../src/core/routes.js";
-import { BASIC, get, htmlResult, post, rig } from "./helpers.js";
+import { BASIC, get, htmlResult, OWN_ORIGIN, post, rig } from "./helpers.js";
 
 const IDENTIFYING = {
   "cf-connecting-ip": "203.0.113.7",
@@ -64,7 +64,7 @@ describe("client authorization", () => {
 
 describe("headers built for the function", () => {
   it("moves Authorization into the dedicated header on the token route", () => {
-    const result = buildUpstreamHeaders(tokenRoute(), new Headers({ authorization: BASIC, "content-type": "application/x-www-form-urlencoded" }));
+    const result = buildUpstreamHeaders(tokenRoute(), new Headers({ authorization: BASIC, "content-type": "application/x-www-form-urlencoded" }), OWN_ORIGIN);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.headers.get(CLIENT_AUTHORIZATION_HEADER)).toBe(BASIC);
@@ -78,7 +78,7 @@ describe("headers built for the function", () => {
       "X-VB-Client-Authorization": "Basic c3Bvb2Y6c3Bvb2Y=",
       "x-vb-anything": "spoof",
     });
-    const result = buildUpstreamHeaders(tokenRoute(), incoming);
+    const result = buildUpstreamHeaders(tokenRoute(), incoming, OWN_ORIGIN);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.headers.has(CLIENT_AUTHORIZATION_HEADER)).toBe(false);
@@ -87,12 +87,12 @@ describe("headers built for the function", () => {
   });
 
   it("an Authorization that is not Basic is dropped, not moved", () => {
-    const result = buildUpstreamHeaders(tokenRoute(), new Headers({ authorization: "Bearer t", "content-type": "application/x-www-form-urlencoded" }));
+    const result = buildUpstreamHeaders(tokenRoute(), new Headers({ authorization: "Bearer t", "content-type": "application/x-www-form-urlencoded" }), OWN_ORIGIN);
     expect(result.ok && result.headers.has(CLIENT_AUTHORIZATION_HEADER)).toBe(false);
   });
 
   it("refuses a form route without a form content type", () => {
-    expect(buildUpstreamHeaders(tokenRoute(), new Headers({ "content-type": "application/json" }))).toEqual({
+    expect(buildUpstreamHeaders(tokenRoute(), new Headers({ "content-type": "application/json" }), OWN_ORIGIN)).toEqual({
       ok: false,
       reason: "unsupported_media_type",
     });

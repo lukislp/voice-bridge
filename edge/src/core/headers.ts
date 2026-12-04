@@ -131,15 +131,47 @@ export function passedSetCookies(source: Headers): string[] {
   return values.filter(isBindingSetCookie);
 }
 
-export type UpstreamHeaders = { ok: true; headers: Headers } | { ok: false; reason: "unsupported_media_type" };
+/**
+ * The `Origin` and `Sec-Fetch-Site` headers of the address form post, validated against the origin the
+ * request itself arrived at (`ownOrigin`, the public link host). A browser sends `Origin` on every POST,
+ * so a present `Origin` must equal `ownOrigin` exactly; only without one does `Sec-Fetch-Site: same-origin`
+ * count. Returns the header values to forward (only an exact match is ever forwarded, never the client's
+ * own string) or null when the post is cross-site or carries no proof at all. The link function checks the
+ * same rule again (internal/core `SameOriginSubmit`): a request that skipped the Worker is refused there.
+ */
+export function sameOriginHeaders(incoming: Headers, ownOrigin: string): { origin?: string; secFetchSite?: string } | null {
+  const origin = incoming.get("origin");
+  const site = incoming.get("sec-fetch-site");
+  if (origin !== null) {
+    return origin === ownOrigin ? { origin: ownOrigin, ...(site === "same-origin" ? { secFetchSite: "same-origin" } : {}) } : null;
+  }
+  return site === "same-origin" ? { secFetchSite: "same-origin" } : null;
+}
+
+export type UpstreamHeaders =
+  | { ok: true; headers: Headers }
+  | { ok: false; reason: "unsupported_media_type" | "cross_site" };
 
 /**
  * The headers of the request to the function, before signing: `content-type` for a form route and,
  * on the token route, the moved client credentials, on the page routes the normalised language tag
- * (never the raw header) and on the callback the binding cookie. Nothing else, no address, no user agent.
+ * (never the raw header) and on the callback the binding cookie, and on the address form post the validated same-origin proof (`Origin`
+ * equal to this site, `Sec-Fetch-Site: same-origin`). Nothing else, no address, no user agent.
  */
-export function buildUpstreamHeaders(route: Route, incoming: Headers): UpstreamHeaders {
+export function buildUpstreamHeaders(route: Route, incoming: Headers, ownOrigin: string): UpstreamHeaders {
   const headers = new Headers();
+  if (route.sameOriginOnly) {
+    const proof = sameOriginHeaders(incoming, ownOrigin);
+    if (proof === null) {
+      return { ok: false, reason: "cross_site" };
+    }
+    if (proof.origin !== undefined) {
+      headers.set("origin", proof.origin);
+    }
+    if (proof.secFetchSite !== undefined) {
+      headers.set("sec-fetch-site", proof.secFetchSite);
+    }
+  }
   if (route.form) {
     const type = normalizeFormContentType(incoming.get("content-type"));
     if (type === null) {

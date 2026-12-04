@@ -149,7 +149,7 @@ func TestSubmitRefusedAddresses(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			res := f.svc.Submit(context.Background(), submitForm(tc.address))
+			res := f.svc.Submit(context.Background(), submitForm(tc.address), ownSource)
 			if res.Kind != ShowAddressPage || res.Status != ports.StatusBadRequest {
 				t.Fatalf("got %+v", res)
 			}
@@ -174,7 +174,7 @@ func TestSubmitDeniedByProfile(t *testing.T) {
 		m["server"].(map[string]any)["hosts"] = map[string]any{"allow": []string{}, "deny": []string{"myserver.org"}}
 	})
 	f := newFixtureWith(t, p)
-	res := f.svc.Submit(context.Background(), submitForm(testAddress))
+	res := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 	if res.Page.Problem != ProblemAddress || res.Page.AddressReason != core.AddressDenied {
 		t.Fatalf("got %+v", res)
 	}
@@ -184,17 +184,17 @@ func TestSubmitParameterErrorsComeFirst(t *testing.T) {
 	f := newFixture(t)
 	form := submitForm(testAddress)
 	form.Set("client_id", "someone-else")
-	if res := f.svc.Submit(context.Background(), form); res.Kind != ShowErrorPage || res.Status != 400 {
+	if res := f.svc.Submit(context.Background(), form, ownSource); res.Kind != ShowErrorPage || res.Status != 400 {
 		t.Fatalf("got %+v", res)
 	}
 	form = submitForm(testAddress)
 	form.Set("code_challenge_method", "plain")
-	if res := f.svc.Submit(context.Background(), form); res.Kind != Redirect || !strings.HasPrefix(res.Location, testRedirect0+"?error=invalid_request") {
+	if res := f.svc.Submit(context.Background(), form, ownSource); res.Kind != Redirect || !strings.HasPrefix(res.Location, testRedirect0+"?error=invalid_request") {
 		t.Fatalf("got %+v", res)
 	}
 	form = submitForm(testAddress)
 	form.Add("address", "other.myserver.org")
-	if res := f.svc.Submit(context.Background(), form); res.Kind != ShowErrorPage {
+	if res := f.svc.Submit(context.Background(), form, ownSource); res.Kind != ShowErrorPage {
 		t.Fatalf("a repeated address must be refused: %+v", res)
 	}
 	if n := len(f.up.recorded()); n != 0 {
@@ -205,7 +205,7 @@ func TestSubmitParameterErrorsComeFirst(t *testing.T) {
 func TestSubmitKeysUnavailable(t *testing.T) {
 	f := newFixture(t)
 	f.keys.setErr(ports.ErrKeysUnavailable)
-	res := f.svc.Submit(context.Background(), submitForm(testAddress))
+	res := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 	if res.Kind != ShowErrorPage || res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
@@ -215,7 +215,7 @@ func TestSubmitKeysUnavailable(t *testing.T) {
 	// A token-only key set cannot link either.
 	f = newFixture(t)
 	f.keys.set = keySet(t, f.profile, false, true, true)
-	res = f.svc.Submit(context.Background(), submitForm(testAddress))
+	res = f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 	if res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
@@ -224,7 +224,7 @@ func TestSubmitKeysUnavailable(t *testing.T) {
 func TestSubmitRandomnessFails(t *testing.T) {
 	f := newFixture(t)
 	f.rnd.setFail(true)
-	res := f.svc.Submit(context.Background(), submitForm(testAddress))
+	res := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 	if res.Status != ports.StatusServiceUnavailable || res.Page.Problem != ProblemUnavailable {
 		t.Fatalf("got %+v", res)
 	}
@@ -257,7 +257,7 @@ func TestSubmitProbeOutcomes(t *testing.T) {
 			for k, r := range tc.routes {
 				f.up.set(k, r)
 			}
-			res := f.svc.Submit(context.Background(), submitForm(testAddress))
+			res := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 			if res.Kind != ShowAddressPage || res.Status != ports.StatusBadGateway {
 				t.Fatalf("got %+v", res)
 			}
@@ -276,7 +276,7 @@ func TestSubmitProbeOutcomes(t *testing.T) {
 
 func TestSubmitSuccess(t *testing.T) {
 	f := newFixture(t)
-	res := f.svc.Submit(context.Background(), submitForm("  Study.MyServer.org. "))
+	res := f.svc.Submit(context.Background(), submitForm("  Study.MyServer.org. "), ownSource)
 	if res.Kind != Redirect || res.Status != ports.StatusSeeOther {
 		t.Fatalf("got %+v", res)
 	}
@@ -323,7 +323,7 @@ func TestSubmitSecondRedirectURIIsRemembered(t *testing.T) {
 	f := newFixture(t)
 	form := submitForm(testAddress)
 	form.Set("redirect_uri", testRedirect1)
-	res := f.svc.Submit(context.Background(), form)
+	res := f.svc.Submit(context.Background(), form, ownSource)
 	st, err := f.keys.set.Sealer.OpenLinkState(parseLocation(t, res.Location).Query().Get("state"), f.clock.Now())
 	if err != nil || st.RedirectIndex != 1 {
 		t.Fatalf("state = %+v, err = %v", st, err)

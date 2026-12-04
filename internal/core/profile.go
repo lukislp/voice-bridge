@@ -102,6 +102,10 @@ type TimeoutProfile struct {
 	RefreshBudgetMS int `json:"refresh_budget_ms"`
 	// TokenDeadlineMS bounds one call of the token endpoint.
 	TokenDeadlineMS int `json:"token_deadline_ms"`
+	// LinkBudgetMS bounds one request of the link page (the authorize submit and the callback), key
+	// load included. It stays below the link function's own timeout, so the function answers with
+	// its own error page instead of being cut off.
+	LinkBudgetMS int `json:"link_budget_ms"`
 }
 
 // Bounds of the profile's values.
@@ -117,6 +121,7 @@ const (
 	maxHeaderNameLen  = 64
 	maxTokenDeadline  = 4500 // the assistant waits 4.5 s for the token endpoint
 	maxRequestBudget  = 7500 // the assistant waits about 8 s for a skill response
+	maxLinkBudget     = 9000 // below the link function's longest timeout (10 s, infra)
 	minTimeoutMS      = 50
 	maxProfileBytes   = 64 << 10
 	maxRedirectURILen = 512
@@ -257,6 +262,8 @@ func (t TimeoutProfile) validate() error {
 		return profileErr("timeouts.refresh_budget_ms")
 	case t.TokenDeadlineMS > maxTokenDeadline:
 		return profileErr("timeouts.token_deadline_ms")
+	case t.LinkBudgetMS < t.ServerCallMS || t.LinkBudgetMS > maxLinkBudget:
+		return profileErr("timeouts.link_budget_ms")
 	}
 	return nil
 }

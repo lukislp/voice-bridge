@@ -26,6 +26,7 @@ type fakeLinking struct {
 
 	gotAuthorize url.Values
 	gotSubmit    url.Values
+	gotSource    linking.Source
 	gotCallback  url.Values
 	gotToken     linking.TokenRequest
 	gotCookie    string
@@ -42,9 +43,10 @@ func (f *fakeLinking) Authorize(q url.Values) linking.Result {
 	return f.authorize
 }
 
-func (f *fakeLinking) Submit(_ context.Context, form url.Values) linking.Result {
+func (f *fakeLinking) Submit(_ context.Context, form url.Values, src linking.Source) linking.Result {
 	f.calls++
 	f.gotSubmit = form
+	f.gotSource = src
 	return f.submit
 }
 
@@ -242,6 +244,22 @@ func TestAuthorizePassesQueryAndFormToService(t *testing.T) {
 	do(t, h, http.MethodGet, PathCallback+"?code=c&state=z", "", nil, nil)
 	if f.gotCallback.Get("code") != "c" || f.gotCallback.Get("state") != "z" {
 		t.Errorf("Callback got %v", f.gotCallback)
+	}
+}
+
+// The adapter hands the browser's Origin and Sec-Fetch-Site to the service as they came; the
+// same-origin decision is the service's (audit M5).
+func TestSubmitPassesOriginHeadersToService(t *testing.T) {
+	f := &fakeLinking{submit: addressPage()}
+	h := New(f)
+	do(t, h, http.MethodPost, PathAuthorize, formType, strings.NewReader("address=a.example"),
+		map[string]string{"Origin": "https://voice.example.org", "Sec-Fetch-Site": "same-origin"})
+	if f.gotSource != (linking.Source{Origin: "https://voice.example.org", FetchSite: "same-origin"}) {
+		t.Errorf("source = %+v", f.gotSource)
+	}
+	do(t, h, http.MethodPost, PathAuthorize, formType, strings.NewReader("address=a.example"), nil)
+	if f.gotSource != (linking.Source{}) {
+		t.Errorf("source without headers = %+v", f.gotSource)
 	}
 }
 

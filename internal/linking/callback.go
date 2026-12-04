@@ -22,6 +22,9 @@ const (
 // exchanges the assertion for the user id and a new API key, reads the server's time zone,
 // seals an authorization code and sends the browser back to the assistant.
 func (s *Service) Callback(ctx context.Context, q url.Values, bindCookie string) Result {
+	// One deadline for the whole callback, key load included (see Submit).
+	ctx, cancel := context.WithTimeout(ctx, core.Duration(s.cfg.Profile.Timeouts.LinkBudgetMS))
+	defer cancel()
 	keys, err := s.cfg.Keys.KeySet(ctx)
 	if err != nil || !keys.Sealer.CanLink() {
 		return s.errorPage(ports.StatusServiceUnavailable, ProblemUnavailable)

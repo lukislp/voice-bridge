@@ -62,7 +62,7 @@ const baseProfile = `{
   },
   "locales": {"supported": ["de-DE", "en-US", "en-GB"], "fallback": "en-US"},
   "default_time_zone": "Europe/Berlin",
-  "timeouts": {"server_call_ms": 3000, "request_budget_ms": 6000, "refresh_budget_ms": 2500, "token_deadline_ms": 4000}
+  "timeouts": {"server_call_ms": 3000, "request_budget_ms": 6000, "refresh_budget_ms": 2500, "token_deadline_ms": 4000, "link_budget_ms": 8000}
 }`
 
 // profileWith parses the base profile after mutate changed its generic JSON form.
@@ -325,6 +325,9 @@ func authQuery() url.Values {
 	}
 }
 
+// ownSource is a form post from the link page itself.
+var ownSource = Source{Origin: "https://voice.example.org"}
+
 func submitForm(address string) url.Values {
 	q := authQuery()
 	q.Set("address", address)
@@ -344,7 +347,7 @@ func parseLocation(t *testing.T, loc string) *url.URL {
 // startLinking runs Submit and returns the sealed link state the server would get back.
 func (f *fixture) startLinking(t *testing.T) string {
 	t.Helper()
-	res := f.svc.Submit(context.Background(), submitForm(testAddress))
+	res := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 	if res.Kind != Redirect || res.Status != ports.StatusSeeOther {
 		t.Fatalf("submit: %+v", res)
 	}

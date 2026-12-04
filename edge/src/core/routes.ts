@@ -23,6 +23,8 @@ export interface Route {
   cookieIn: boolean;
   /** Whether a `Set-Cookie` of the binding cookie may be passed back (authorize form and callback). */
   cookieOut: boolean;
+  /** Whether the request must come from this site itself (the address form post): see `sameOriginHeaders`. */
+  sameOriginOnly: boolean;
   /** Whether the route renders a page, so the normalised `Accept-Language` tag is passed on (not token, health, static). */
   pageLanguage: boolean;
   limiter: LimiterName | null;
@@ -43,6 +45,7 @@ const BASE = {
   clientAuthorization: false,
   cookieIn: false,
   cookieOut: false,
+  sameOriginOnly: false,
   pageLanguage: false,
   limiter: null,
   timeoutCapMs: null,
@@ -64,6 +67,7 @@ const AUTHORIZE_SUBMIT: Route = {
   maxBodyBytes: BODY_CAPS.authorize,
   form: true,
   cookieOut: true,
+  sameOriginOnly: true,
   pageLanguage: true,
   limiter: "authorize",
 };

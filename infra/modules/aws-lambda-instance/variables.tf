@@ -135,9 +135,9 @@ variable "skill_timeout_seconds" {
 }
 
 variable "link_timeout_seconds" {
-  description = "Timeout in seconds of the link function. The token endpoint must answer within 4.5 seconds (ADR 0001, section 6)."
+  description = "Timeout in seconds of the link function. It must exceed the profile's timeouts.link_budget_ms (the function answers its own pages within that budget) and stay at or below the Worker's upstream_timeout_ms (10 s). The token endpoint has its own 4 s deadline inside it, for Amazon's 4.5 seconds (ADR 0001, section 6)."
   type        = number
-  default     = 5
+  default     = 10
 
   validation {
     condition     = var.link_timeout_seconds >= 1 && var.link_timeout_seconds <= 10
