@@ -270,6 +270,7 @@ func TestSkillManifest(t *testing.T) {
 		if info.Name != "StudyAtrium" || info.Summary == "" || info.Description == "" || len(info.ExamplePhrases) == 0 {
 			t.Errorf("%s: incomplete publishing information %+v", l, info)
 		}
+		checkExamplePhrases(t, l, info.ExamplePhrases)
 		// The console requires both icons: PNG, 108x108 and 512x512.
 		checkIcon(t, l, info.SmallIconURI, 108)
 		checkIcon(t, l, info.LargeIconURI, 512)
@@ -293,6 +294,60 @@ func TestSkillManifest(t *testing.T) {
 			t.Errorf("skill.json mentions %q", forbidden)
 		}
 	}
+}
+
+// launchWords are the words an example phrase may use to hand a request to the skill, by language;
+// the first one opens the skill without a request.
+var launchWords = map[string][]string{
+	"de": {"öffne", "frag", "sag"},
+	"en": {"open", "ask", "tell"},
+}
+
+// checkExamplePhrases enforces the certification rule that every example phrase is something the
+// skill understands word for word: the first opens the skill by its invocation name, every other
+// one is "Alexa, <ask|tell> <invocation name> [to] <utterance>" where the utterance is a sample of
+// the locale's model, with any text in place of a slot.
+func checkExamplePhrases(t *testing.T, locale string, phrases []string) {
+	t.Helper()
+	lm := loadModel(t, locale).InteractionModel.LanguageModel
+	words := launchWords[locale[:2]]
+	open := "alexa, " + words[0] + " " + lm.InvocationName
+	for i, phrase := range phrases {
+		p := strings.ToLower(phrase)
+		if i == 0 {
+			if p != open {
+				t.Errorf("%s: first example phrase %q, want %q", locale, phrase, open)
+			}
+			continue
+		}
+		var utterance string
+		for _, w := range words[1:] {
+			if rest, ok := strings.CutPrefix(p, "alexa, "+w+" "+lm.InvocationName+" "); ok {
+				utterance = strings.TrimPrefix(rest, "to ")
+			}
+		}
+		if utterance == "" {
+			t.Errorf("%s: example phrase %q does not hand a request to %q", locale, phrase, lm.InvocationName)
+			continue
+		}
+		if !matchesSample(lm.Intents, utterance) {
+			t.Errorf("%s: example phrase %q matches no sample utterance", locale, phrase)
+		}
+	}
+}
+
+func matchesSample(intents []intentDef, utterance string) bool {
+	for _, in := range intents {
+		for _, s := range in.Samples {
+			// QuoteMeta escapes the braces of a slot reference; undo that, then let a slot take any text.
+			quoted := strings.NewReplacer(`\{`, "{", `\}`, "}").Replace(regexp.QuoteMeta(strings.ToLower(s)))
+			pattern := slotRef.ReplaceAllString(quoted, `.+`)
+			if regexp.MustCompile("^" + pattern + "$").MatchString(utterance) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkIcon asserts that uri names a file in the skill package (file://, as the ASK CLI reads it)
