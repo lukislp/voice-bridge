@@ -89,7 +89,10 @@ func secureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
-		h.Set("Referrer-Policy", "no-referrer")
+		// same-origin, not no-referrer: with no-referrer a browser sends `Origin: null` on the address
+		// form's POST, and the same-origin check (ADR 0001, section 6, step 3) refuses it. same-origin
+		// still sends no Referer to any other site, the user's server included.
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		// Marks the answer as this function's own, so the edge can tell a deliberate 502/503
@@ -290,7 +293,7 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="same-origin">
 <title>{{.Page.DisplayName}}</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
