@@ -337,8 +337,8 @@ The account id is a repository secret (`AWS_ACCOUNT_ID`, not a variable and not 
 count it as one; it is treated as public (see the conventions at the top) and the secret is a tidiness measure. A
 variable is printed in the header of every step from the first one on (the job's environment), before any
 `::add-mask::` step can run, and the first deploy showed the id there in the public logs. A secret is masked by
-GitHub in every line from the start, including inside role ARNs. The bootstrap tfvars file (section 3) is the other place it lives, outside the
-repository. Security never relies on the id being unknown.
+GitHub in every line from the start, including inside role ARNs. The bootstrap tfvars file (section 3) is the
+other place it lives, outside the repository. Security never relies on the id being unknown.
 
 The pipeline authenticates through OIDC only; AWS credentials are never stored. Until these variables exist, the
 workflow stops at its first steps, and without the passphrase secret the plan job stops before it signs in to AWS.
