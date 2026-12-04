@@ -20,9 +20,11 @@ func TestBuiltInsAndStaticIntents(t *testing.T) {
 		follow string
 	}{
 		{"launch de", ports.SkillRequest{Kind: ports.KindLaunch, Locale: "de-DE"},
-			"Willkommen bei Study Atrium. Sag zum Testen einfach: sag hallo.", false, true, ""},
+			"Willkommen bei Study Atrium. Du kannst nach deiner Lernzeit, deinen Kursen, deiner nächsten " +
+				"Lernsession oder deinen Notizen fragen. Was möchtest du wissen?", false, true, ""},
 		{"launch en-GB", ports.SkillRequest{Kind: ports.KindLaunch, Locale: "en-GB"},
-			"Welcome to Study Atrium. To test the connection, just say: say hello.", false, true, ""},
+			"Welcome to Study Atrium. You can ask about your study time, your courses, your next " +
+				"study session or your notes. What would you like to know?", false, true, ""},
 		{"test de", intent("TestIntent", "de-DE", nil),
 			answerOf("Verbindung funktioniert. Study Atrium ist bereit.", followDE), false, false, followDE},
 		{"test en-US", intent("TestIntent", "en-US", nil),
@@ -407,8 +409,6 @@ func TestEmptySlotsAskWithoutCallingTheServer(t *testing.T) {
 		{"search missing", "SearchNotesIntent", "en-US", nil, "What exactly should I search your notes for?"},
 		{"note empty", "CreateNoteIntent", "de-DE", map[string]string{"NoteContent": ""}, "Was soll ich mir für dich notieren?"},
 		{"note missing", "CreateNoteIntent", "en-GB", nil, "What should I note down for you?"},
-		{"program empty", "ProgramProgressIntent", "de-DE", map[string]string{"ProgramName": ""}, "Für welchen Studiengang möchtest du den Fortschritt wissen?"},
-		{"program missing", "ProgramProgressIntent", "en-US", nil, "Which study program would you like to know your progress in?"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

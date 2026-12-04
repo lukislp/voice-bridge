@@ -59,7 +59,6 @@ type Texts struct {
 	NextSessionNone    string
 	GoalsNone          string
 	ProgramsNone       string
-	ProgramProgressAsk string
 	SearchNotesAsk     string
 	NotesNone          string
 	CreateNoteAsk      string

@@ -1,69 +1,148 @@
 package studyatrium
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
-// closeMatchCutoff is the minimum similarity of a fuzzy program name match.
+// closeMatchCutoff is the minimum similarity of a fuzzy program name match, for the whole name
+// and for the word by word comparison alike.
 const closeMatchCutoff = 0.75
 
-// findProgramByName finds the program a user named. A name that contains the spoken one, or is
-// contained in it, wins first (a shortened "KI" for a longer program name). Otherwise the
-// closest name by similarity is taken, which covers small recognition differences: speech
-// recognition once turned "Applied Artificial Intelligence" into "applied artifical
-// intelligence", one dropped letter that fails a substring check in both directions. It
-// returns nil when nothing matches.
+// degreeWords are the words of a degree in a program name ("Informatik B.Sc.", "Data Science
+// Master"). A spoken name rarely carries them, and when it does, it says them differently from
+// how they are written, so they are left out of the comparison.
+var degreeWords = map[string]bool{
+	"bsc": true, "msc": true, "ba": true, "ma": true, "beng": true, "meng": true, "mba": true,
+	"bachelor": true, "master": true, "studiengang": true,
+}
+
+// degreeTails are the second halves of a degree written with a space ("B. Sc.").
+var degreeTails = map[string]map[string]bool{
+	"b": {"sc": true, "a": true, "eng": true},
+	"m": {"sc": true, "a": true, "eng": true, "ba": true},
+}
+
+// nameWords splits a program name or a spoken query into lower-case words for matching: dots
+// are dropped ("B.Sc." is "bsc"), other punctuation separates words, and the words of a degree
+// ("B.Sc.", "Bachelor of Science") are left out unless nothing else remains.
+func nameWords(s string) []string {
+	s = strings.ReplaceAll(strings.ToLower(s), ".", "")
+	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	core := make([]string, 0, len(words))
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		switch {
+		case degreeWords[w]:
+			// "Bachelor of Science": the "of" and the subject belong to the degree.
+			if (w == "bachelor" || w == "master") && i+1 < len(words) && words[i+1] == "of" {
+				i = min(i+2, len(words)-1)
+			}
+		case i+1 < len(words) && degreeTails[w][words[i+1]]:
+			i++
+		default:
+			core = append(core, w)
+		}
+	}
+	if len(core) == 0 {
+		return words
+	}
+	return core
+}
+
+// findProgramByName finds the program a user named; nil when nothing matches. Spoken names
+// rarely match the written ones exactly, so the comparison runs on nameWords and tries, in
+// order, and the first program that matches a step wins:
+//
+//  1. the same words;
+//  2. one contains the other, with or without spaces ("KI Informatik" for "Informatik",
+//     "wirtschafts informatik" for "Wirtschaftsinformatik"); of several, the closest;
+//  3. the query is the initials of the name ("KI" for "Künstliche Intelligenz");
+//  4. the closest whole name by similarity, at least closeMatchCutoff: one dropped letter
+//     ("applied artifical intelligence") fails every substring check;
+//  5. the name whose words are each close to a spoken word, on average at least
+//     closeMatchCutoff: an English name said in German ("artificial intelligenz").
 func findProgramByName(programs []object, query string) object {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
+	q := nameWords(query)
+	if len(q) == 0 {
 		return nil
 	}
-	names := make([]string, len(programs))
+	qs, qj := strings.Join(q, " "), strings.Join(q, "")
+
+	words := make([][]string, len(programs))
+	spaced := make([]string, len(programs))
 	for i, p := range programs {
-		names[i] = strings.ToLower(text(p["name"]))
+		words[i] = nameWords(text(p["name"]))
+		spaced[i] = strings.Join(words[i], " ")
 	}
 	for i := range programs {
-		if name := names[i]; strings.Contains(name, q) || strings.Contains(q, name) {
+		if spaced[i] == qs {
 			return programs[i]
 		}
 	}
-	if i, ok := closeMatch(q, names, closeMatchCutoff); ok {
+	// Of several names in a containment, the one closest to the query: "wirtschafts informatik"
+	// contains "Informatik" but means "Wirtschaftsinformatik".
+	best, bestScore := -1, 0.0
+	for i := range programs {
+		joined := strings.Join(words[i], "")
+		if !contains(spaced[i], qs) && !contains(joined, qj) {
+			continue
+		}
+		if score := ratio(joined, qj); best < 0 || score > bestScore {
+			best, bestScore = i, score
+		}
+	}
+	if best >= 0 {
+		return programs[best]
+	}
+	for i := range programs {
+		if len(words[i]) >= 2 && initials(words[i]) == qj {
+			return programs[i]
+		}
+	}
+	if i, ok := closeMatch(qs, spaced, closeMatchCutoff); ok {
 		return programs[i]
+	}
+	best, bestScore = -1, closeMatchCutoff
+	for i := range programs {
+		if score := wordCoverage(words[i], q); score >= bestScore && (best < 0 || score > bestScore) {
+			best, bestScore = i, score
+		}
+	}
+	if best >= 0 {
+		return programs[best]
 	}
 	return nil
 }
 
-// programProgress derives (completed ECTS, total ECTS) of a custom program. The program's
-// detail only carries the maximum creditable ECTS per group, not progress, so progress is
-// computed here: the ECTS of a course count when its group is one of the program's groups and
-// its course goal is completed (the signal CourseGoalsIntent uses for "done").
-func programProgress(detail object, courses, goals []object) (completed, total int) {
-	quotas, ok := detail["groupEctsQuotas"].(object)
-	if !ok {
-		return 0, 0
+// contains reports whether one of two non-empty strings contains the other.
+func contains(a, b string) bool {
+	return a != "" && b != "" && (strings.Contains(a, b) || strings.Contains(b, a))
+}
+
+// initials joins the first letters of words.
+func initials(words []string) string {
+	var b strings.Builder
+	for _, w := range words {
+		r := []rune(w)
+		b.WriteRune(r[0])
 	}
-	for _, v := range quotas {
-		if n, ok := truncate(v); ok {
-			total += n
-		}
+	return b.String()
+}
+
+// wordCoverage is how well the spoken words cover a name: for each word of the name the
+// similarity of the closest spoken word, averaged over the name's words.
+func wordCoverage(name, spoken []string) float64 {
+	if len(name) == 0 {
+		return 0
 	}
-	done := map[string]bool{}
-	for _, g := range goals {
-		if !truthy(g["completedAt"]) {
-			continue
+	var sum float64
+	for _, n := range name {
+		var best float64
+		for _, s := range spoken {
+			best = max(best, ratio(n, s))
 		}
-		if k, ok := idKey(g["courseId"]); ok {
-			done[k] = true
-		}
+		sum += best
 	}
-	for _, c := range courses {
-		id, okID := idKey(c["id"])
-		group, okGroup := c["group"].(string)
-		ects, okECTS := truncate(c["ects"])
-		if !okID || !okGroup || !okECTS || !done[id] {
-			continue
-		}
-		if _, inProgram := quotas[group]; inProgram {
-			completed += ects
-		}
-	}
-	return completed, total
+	return sum / float64(len(name))
 }

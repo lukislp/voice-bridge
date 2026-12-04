@@ -4,9 +4,10 @@ package texts
 var english = func() Texts {
 	t := Texts{
 		FollowupReprompt: "Anything else?",
-		Welcome:          "Welcome to Study Atrium. To test the connection, just say: say hello.",
-		TestOK:           "Connection is working. Study Atrium is ready.",
-		NotLinked:        "You need to link your StudyAtrium account first. I've sent a link to the Alexa app.",
+		Welcome: "Welcome to Study Atrium. You can ask about your study time, your courses, your next " +
+			"study session or your notes. What would you like to know?",
+		TestOK:    "Connection is working. Study Atrium is ready.",
+		NotLinked: "You need to link your StudyAtrium account first. I've sent a link to the Alexa app.",
 		ExpiredLink: "Your account link has expired. " +
 			"Please link your StudyAtrium account again in the Alexa app.",
 		Unreachable: "StudyAtrium couldn't be reached right now. Please try again later.",
@@ -21,7 +22,6 @@ var english = func() Texts {
 		NextSessionNone:    "You don't have any study session scheduled in StudyAtrium right now.",
 		GoalsNone:          "You don't have any study goals set up in StudyAtrium yet.",
 		ProgramsNone:       "You don't have any study program set up in StudyAtrium yet.",
-		ProgramProgressAsk: "Which study program would you like to know your progress in?",
 		SearchNotesAsk:     "What exactly should I search your notes for?",
 		NotesNone:          "You don't have any notes in StudyAtrium right now.",
 		CreateNoteAsk:      "What should I note down for you?",

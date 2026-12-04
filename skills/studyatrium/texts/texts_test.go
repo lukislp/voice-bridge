@@ -240,7 +240,7 @@ func TestEveryTextIsSet(t *testing.T) {
 			"Forbidden": tx.Forbidden, "Unavailable": tx.Unavailable, "CoursesNone": tx.CoursesNone,
 			"TimerNotRunning": tx.TimerNotRunning, "TimerBreak": tx.TimerBreak, "TimerRunning": tx.TimerRunning,
 			"RecentSessionsNone": tx.RecentSessionsNone, "NextSessionNone": tx.NextSessionNone,
-			"GoalsNone": tx.GoalsNone, "ProgramsNone": tx.ProgramsNone, "ProgramProgressAsk": tx.ProgramProgressAsk,
+			"GoalsNone": tx.GoalsNone, "ProgramsNone": tx.ProgramsNone,
 			"SearchNotesAsk": tx.SearchNotesAsk, "NotesNone": tx.NotesNone, "CreateNoteAsk": tx.CreateNoteAsk,
 			"NoteSaved": tx.NoteSaved, "Help": tx.Help, "Fallback": tx.Fallback, "NavigateHome": tx.NavigateHome,
 			"Goodbye": tx.Goodbye,

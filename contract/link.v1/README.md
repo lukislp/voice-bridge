@@ -264,7 +264,7 @@ exactly these calls:
 | `NextSessionIntent` | none | `GET /api/sessions` |
 | `CourseGoalsIntent` | none | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | none | `GET /api/studyprograms` |
-| `ProgramProgressIntent` | `ProgramName` | `GET /api/studyprograms`, then in parallel `GET /api/studyprograms/{id}`, `GET /api/courses`, `GET /api/coursegoals`, `GET /api/metrics/summary?program=0` |
+| `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>` |
 | `NotesOverviewIntent` | none | `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
@@ -281,13 +281,12 @@ array or object (a list endpoint answers an array; elements that are not objects
 
 | Call | Members the skill reads |
 | --- | --- |
-| `GET /api/courses` | the number of elements; for program progress `id`, `group`, `ects` |
+| `GET /api/courses` | the number of elements |
 | `GET /api/timerstate` | `isRunning`, `isBreak` |
 | `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); times are the server's naive local times |
-| `GET /api/coursegoals` | `completedAt`; for program progress also `courseId` |
+| `GET /api/coursegoals` | `completedAt` |
 | `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
-| `GET /api/studyprograms/{id}` | `groupEctsQuotas` (an object of group to ECTS) |
-| `GET /api/metrics/summary?program=0` | `ects.earned`, `ects.total` |
+| `GET /api/metrics/summary(?program=)` | `ects.earned`, `ects.total`, `program.name` |
 | `GET /api/notes/search?q=`, `GET /api/notes` | the number of elements |
 | `POST /api/notes` | request `{"title": <string>, "content": <string>}`; the body of the answer is not read |
 
