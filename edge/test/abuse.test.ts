@@ -199,6 +199,35 @@ describe("timeouts and function failures", () => {
     expect(await response.json()).toEqual({ error: "temporarily_unavailable" });
   });
 
+  it.each([502, 503, 504])("passes the function's own %i page through with its body", async (status) => {
+    const r = rig({ script: () => htmlResult(status, { "x-vb-origin": "link", "cache-control": "no-store" }) });
+    const response = await r.handle(get("/oauth/authorize"));
+    expect(response.status).toBe(status);
+    expect(await response.text()).toBe("<p>page</p>");
+    expect(response.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(response.headers.get("x-vb-origin")).toBeNull();
+    expect(response.headers.get("x-amzn-requestid")).toBeNull();
+  });
+
+  it("passes the function's own 503 JSON error on the token route", async () => {
+    const r = rig({ script: () => jsonResult(503, { error: "temporarily_unavailable" }, { "x-vb-origin": "link" }) });
+    const response = await r.handle(post("/oauth/token"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "temporarily_unavailable" });
+  });
+
+  it("does not trust a wrong marker value or a platform error that carries the marker", async () => {
+    for (const result of [
+      htmlResult(502, { "x-vb-origin": "other" }),
+      htmlResult(502, { "x-vb-origin": "link", "x-amzn-errortype": "InternalFailure" }),
+    ]) {
+      const r = rig({ script: () => result });
+      const response = await r.handle(get("/oauth/authorize"));
+      expect(response.status).toBe(503);
+      expect(response.headers.get("content-type")).toMatch(/^text\/plain/);
+    }
+  });
+
   it("passes the function's typed token errors through unchanged", async () => {
     const r = rig({
       script: () =>
