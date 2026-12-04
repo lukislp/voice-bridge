@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/lukislp/voice-bridge/internal/ports"
-	"github.com/lukislp/voice-bridge/skills/studyatrium/texts"
 )
 
 // The handlers: one per intent, each a port of the handler of the old skill.
@@ -48,80 +47,6 @@ func (e *env) timerStatus() ports.SkillResponse {
 		return e.answer(e.t.TimerBreak)
 	}
 	return e.answer(e.t.TimerRunning)
-}
-
-// period is a rolling window of whole days back from now: sessions are fetched for FetchDays
-// days and counted when they started between EndDaysAgo+1 days ago and StartDaysAgo days ago.
-type period struct{ fetchDays, startDaysAgo, endDaysAgo int }
-
-var periods = map[string]period{
-	texts.PeriodToday:     {1, 0, 0},
-	texts.PeriodThisWeek:  {7, 0, 6},
-	texts.PeriodLastWeek:  {14, 7, 13},
-	texts.PeriodThisMonth: {30, 0, 29},
-	texts.PeriodLastMonth: {60, 30, 59},
-}
-
-// periodID resolves the TimePeriod slot: the id the assistant resolved, else the spoken value
-// matched against the synonyms, else today.
-func (e *env) periodID() string {
-	slot := e.req.Slots["TimePeriod"]
-	if _, ok := periods[slot.ResolvedID]; ok {
-		return slot.ResolvedID
-	}
-	if id := e.t.PeriodID(slot.Value); id != "" {
-		return id
-	}
-	return texts.PeriodToday
-}
-
-func (e *env) studyTime() ports.SkillResponse {
-	id := e.periodID()
-	p := periods[id]
-	label := e.t.PeriodLabel(id)
-
-	query := url.Values{"days": {strconv.Itoa(p.fetchDays)}, "onlyCompleted": {"false"}}
-	sessions, err := getObjects(e, "/api/sessions/history", query)
-	if err != nil {
-		return e.failed(err)
-	}
-
-	from := e.now.AddDate(0, 0, -(p.endDaysAgo + 1))
-	to := e.now.AddDate(0, 0, -p.startDaysAgo)
-	var inWindow []object
-	for _, s := range sessions {
-		if start, ok := parseLocal(s["startTime"], e.loc); ok && !start.Before(from) && !start.After(to) {
-			inWindow = append(inWindow, s)
-		}
-	}
-	minutes := e.elapsedMinutes(inWindow)
-	if minutes == 0 {
-		return e.answer(e.t.StudyTimeNone(label))
-	}
-	return e.answer(e.t.StudyTime(label, e.t.Duration(minutes)))
-}
-
-// elapsedMinutes sums the whole minutes of the sessions that have passed. The end of a session
-// is clamped to now: one fetched with onlyCompleted=false can end in the future (running, or
-// blocked out in advance), and its full scheduled length would count study time that has not
-// happened yet. A running session and one that is merely planned cannot be told apart from the
-// session data, which no clamp can fix.
-func (e *env) elapsedMinutes(sessions []object) int {
-	var seconds float64
-	for _, s := range sessions {
-		start, okStart := parseLocal(s["startTime"], e.loc)
-		end, okEnd := parseLocal(s["endTime"], e.loc)
-		if !okStart || !okEnd {
-			continue
-		}
-		if end.After(e.now) {
-			end = e.now
-		}
-		if d := end.Sub(start).Seconds(); d > 0 {
-			seconds += d
-		}
-	}
-	return int(seconds) / 60
 }
 
 func (e *env) recentSessions() ports.SkillResponse {
@@ -237,7 +162,7 @@ func (e *env) programProgress() ports.SkillResponse {
 		params, name = url.Values{"program": {param}}, textOr(program, "name", query)
 	}
 
-	summary, err := getObject(e, "/api/metrics/summary", params)
+	summary, err := getObject(e, summaryPath, params)
 	if err != nil {
 		return e.failed(err)
 	}
