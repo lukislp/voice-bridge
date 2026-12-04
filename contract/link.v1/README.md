@@ -259,7 +259,7 @@ exactly these calls:
 | `LaunchRequest`, `TestIntent` | none | none |
 | `CoursesIntent` | none | `GET /api/courses` |
 | `TimerStatusIntent` | none | `GET /api/timerstate` (read only) |
-| `StudyTimeIntent` | `TimePeriod` (today, this week, last week, this month, last month) | `GET /api/sessions/history?days=<n>&onlyCompleted=false` |
+| `StudyTimeIntent` | `TimePeriod` (today, this week, last week, this month, last month) | this week, this month, last week: `GET /api/metrics/summary`; last month: `GET /api/metrics/summary?now=<last second of the previous month>`; today: `GET /api/sessions/history?days=1&onlyCompleted=false`, then `GET /api/courses` when a session of today counts |
 | `RecentSessionsIntent` | none | `GET /api/sessions/history` |
 | `NextSessionIntent` | none | `GET /api/sessions` |
 | `CourseGoalsIntent` | none | `GET /api/coursegoals` |
@@ -281,13 +281,14 @@ array or object (a list endpoint answers an array; elements that are not objects
 
 | Call | Members the skill reads |
 | --- | --- |
-| `GET /api/courses` | the number of elements; for program progress `id`, `group`, `ects` |
+| `GET /api/courses` | the number of elements; `id` (the active program's courses for today's study time); for program progress `group`, `ects` |
 | `GET /api/timerstate` | `isRunning`, `isBreak` |
-| `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); times are the server's naive local times |
+| `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); for today's study time also `courseId`, `isCompleted`; times are the server's naive local times |
 | `GET /api/coursegoals` | `completedAt`; for program progress also `courseId` |
 | `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
 | `GET /api/studyprograms/{id}` | `groupEctsQuotas` (an object of group to ECTS) |
 | `GET /api/metrics/summary?program=0` | `ects.earned`, `ects.total` |
+| `GET /api/metrics/summary(?now=)` | `hours.week`, `hours.month`, `weeklyReport.hours` (studied hours of the active program; a missing number is a failure) |
 | `GET /api/notes/search?q=`, `GET /api/notes` | the number of elements |
 | `POST /api/notes` | request `{"title": <string>, "content": <string>}`; the body of the answer is not read |
 

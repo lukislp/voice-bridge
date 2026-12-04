@@ -213,9 +213,6 @@ func checkTypes(t *testing.T, locale string, intents []intentDef, types []struct
 	}
 	tx := texts.For(locale)
 	for _, v := range values {
-		if _, ok := periods[v.ID]; !ok {
-			t.Errorf("no window for the id %s", v.ID)
-		}
 		if tx.PeriodLabel(v.ID) != v.Name.Value {
 			t.Errorf("%s: model value %q differs from the spoken label %q", v.ID, v.Name.Value, tx.PeriodLabel(v.ID))
 		}

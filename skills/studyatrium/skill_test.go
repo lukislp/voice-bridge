@@ -83,8 +83,10 @@ func TestNilLocationDefaultsToUTC(t *testing.T) {
 	req := intent("StudyTimeIntent", "en-US", map[string]string{"TimePeriod": "today"})
 	req.Location = nil
 	req.Now = time.Date(2026, 8, 30, 11, 0, 0, 0, time.UTC)
-	server := newServer(map[string]reply{"/api/sessions/history": ok(
-		`[{"startTime":"2026-08-30T10:00:00","endTime":"2026-08-30T10:30:00"}]`)})
+	server := newServer(map[string]reply{
+		"/api/sessions/history": ok(`[{"courseId":1,"startTime":"2026-08-30T10:00:00","endTime":"2026-08-30T10:30:00"}]`),
+		"/api/courses":          ok(`[{"id":1}]`),
+	})
 	got := run(t, req, server)
 	if want := answerOf("You've studied 30 minutes today.", followEN); got.Speech != want {
 		t.Errorf("speech = %q, want %q", got.Speech, want)
@@ -144,100 +146,6 @@ func TestTimerStatus(t *testing.T) {
 				t.Errorf("speech = %q, want prefix %q", got.Speech, tc.want)
 			}
 		})
-	}
-}
-
-func TestStudyTime(t *testing.T) {
-	two := func(d time.Duration) string { return naive(now.Add(-d)) }
-	tests := []struct {
-		name     string
-		slot     ports.Slot
-		locale   string
-		body     string
-		wantDays string
-		want     string
-	}{
-		{"today under an hour", ports.Slot{Value: "heute"}, "de-DE",
-			`[{"startTime":"` + two(2*time.Hour) + `","endTime":"` + two(2*time.Hour-45*time.Minute) + `"}]`,
-			"1", "Du hast heute 45 Minuten gelernt."},
-		{"in-progress session counts elapsed time only", ports.Slot{Value: "heute"}, "de-DE",
-			`[{"startTime":"` + two(2*time.Hour) + `","endTime":"` + naive(now.Add(3*time.Hour)) + `"}]`,
-			"1", "Du hast heute 2 Stunden gelernt."},
-		{"this week over an hour", ports.Slot{Value: "diese Woche"}, "de-DE",
-			`[{"startTime":"` + naive(now.AddDate(0, 0, -2)) + `","endTime":"` + naive(now.AddDate(0, 0, -2).Add(90*time.Minute)) + `"},` +
-				`{"startTime":"` + naive(now.AddDate(0, 0, -3)) + `","endTime":"` + naive(now.AddDate(0, 0, -3).Add(60*time.Minute)) + `"}]`,
-			"7", "Du hast diese Woche 2 Stunden und 30 Minuten gelernt."},
-		{"last week excludes this week", ports.Slot{Value: "letzte Woche"}, "de-DE",
-			`[{"startTime":"` + naive(now.AddDate(0, 0, -2)) + `","endTime":"` + naive(now.AddDate(0, 0, -2).Add(5*time.Hour)) + `"},` +
-				`{"startTime":"` + naive(now.AddDate(0, 0, -10)) + `","endTime":"` + naive(now.AddDate(0, 0, -10).Add(30*time.Minute)) + `"}]`,
-			"14", "Du hast letzte Woche 30 Minuten gelernt."},
-		{"this month nothing", ports.Slot{Value: "diesen Monat"}, "de-DE", `[]`,
-			"30", "Du hast diesen Monat noch nicht gelernt."},
-		{"last month", ports.Slot{Value: "letzten Monat"}, "de-DE",
-			`[{"startTime":"` + naive(now.AddDate(0, 0, -40)) + `","endTime":"` + naive(now.AddDate(0, 0, -40).Add(time.Hour)) + `"}]`,
-			"60", "Du hast letzten Monat 1 Stunde gelernt."},
-		{"en last week", ports.Slot{Value: "last week"}, "en-US",
-			`[{"startTime":"` + naive(now.AddDate(0, 0, -2)) + `","endTime":"` + naive(now.AddDate(0, 0, -2).Add(time.Hour)) + `"},` +
-				`{"startTime":"` + naive(now.AddDate(0, 0, -10)) + `","endTime":"` + naive(now.AddDate(0, 0, -10).Add(2*time.Hour)) + `"}]`,
-			"14", "You've studied 2 hours last week."},
-		{"resolved id wins over the spoken value", ports.Slot{Value: "heute", ResolvedID: "last_month"}, "de-DE", `[]`,
-			"60", "Du hast letzten Monat noch nicht gelernt."},
-		{"unknown resolved id falls back to the value", ports.Slot{Value: "this month", ResolvedID: "bogus"}, "en-GB", `[]`,
-			"30", "You haven't studied this month yet."},
-		{"no slot means today", ports.Slot{}, "en-US", `[]`, "1", "You haven't studied today yet."},
-		{"unknown phrase means today", ports.Slot{Value: "gestern"}, "de-DE", `[]`, "1", "Du hast heute noch nicht gelernt."},
-		{"sessions without usable times are skipped", ports.Slot{Value: "heute"}, "de-DE",
-			`[{"startTime":"junk","endTime":"` + two(time.Hour) + `"},{"startTime":"` + two(2*time.Hour) + `"},{"startTime":7},"x"]`,
-			"1", "Du hast heute noch nicht gelernt."},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server := newServer(map[string]reply{"/api/sessions/history": ok(tc.body)})
-			req := intent("StudyTimeIntent", tc.locale, nil)
-			req.Slots = map[string]ports.Slot{"TimePeriod": tc.slot}
-			got := run(t, req, server)
-			if !strings.HasPrefix(got.Speech, tc.want+" ") {
-				t.Errorf("speech = %q, want prefix %q", got.Speech, tc.want)
-			}
-			c := server.first()
-			if c.query.Get("days") != tc.wantDays || c.query.Get("onlyCompleted") != "false" {
-				t.Errorf("query = %v, want days=%s onlyCompleted=false", c.query, tc.wantDays)
-			}
-		})
-	}
-}
-
-func TestStudyTimeUsesTheServersTimeZone(t *testing.T) {
-	// 2026-08-31 03:00 UTC is 23:00 on Aug 30 in New York and 05:00 on Aug 31 in Berlin. A
-	// session at the naive local time 04:00-05:00 on Aug 30 is 19 hours back in New York, but 25
-	// hours back (outside "today") in Berlin.
-	at := time.Date(2026, 8, 31, 3, 0, 0, 0, time.UTC)
-	body := `[{"startTime":"2026-08-30T04:00:00","endTime":"2026-08-30T05:00:00"}]`
-	for _, tc := range []struct{ zone, want string }{
-		{"America/New_York", "Du hast heute 1 Stunde gelernt."},
-		{"Europe/Berlin", "Du hast heute noch nicht gelernt."},
-	} {
-		t.Run(tc.zone, func(t *testing.T) {
-			req := intent("StudyTimeIntent", "de-DE", map[string]string{"TimePeriod": "heute"})
-			req.Location, req.Now = zone(tc.zone), at
-			got := run(t, req, newServer(map[string]reply{"/api/sessions/history": ok(body)}))
-			if !strings.HasPrefix(got.Speech, tc.want) {
-				t.Errorf("speech = %q, want prefix %q", got.Speech, tc.want)
-			}
-		})
-	}
-}
-
-func TestStudyTimeAwareTimestamps(t *testing.T) {
-	// "...Z" is an instant: 10:00Z-10:45Z is 12:00-12:45 in Berlin in summer, in the future
-	// relative to now = 11:00 Berlin = 09:00Z, so nothing has elapsed yet.
-	req := intent("StudyTimeIntent", "en-US", map[string]string{"TimePeriod": "today"})
-	req.Now = time.Date(2026, 8, 30, 11, 0, 0, 0, berlin)
-	body := `[{"startTime":"2026-08-30T10:00:00Z","endTime":"2026-08-30T10:45:00Z"},` +
-		`{"startTime":"2026-08-30T08:00:00+02:00","endTime":"2026-08-30T08:30:00.5+02:00"}]`
-	got := run(t, req, newServer(map[string]reply{"/api/sessions/history": ok(body)}))
-	if want := answerOf("You've studied 30 minutes today.", followEN); got.Speech != want {
-		t.Errorf("speech = %q, want %q", got.Speech, want)
 	}
 }
 

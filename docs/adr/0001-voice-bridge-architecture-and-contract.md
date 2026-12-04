@@ -414,7 +414,7 @@ All calls carry the header `X-Api-Key` and go to the origin inside the access to
 | `LaunchRequest`, `TestIntent` | - | none |
 | `CoursesIntent` | - | `GET /api/courses` |
 | `TimerStatusIntent` | - | `GET /api/timerstate` (read only) |
-| `StudyTimeIntent` | `TimePeriod` (today, this week, last week, this month, last month) | `GET /api/sessions/history?days=<n>&onlyCompleted=false` |
+| `StudyTimeIntent` | `TimePeriod` (today, this week, last week, this month, last month) | `GET /api/metrics/summary` (with `now=` for last month); today: `GET /api/sessions/history?days=1&onlyCompleted=false` and `GET /api/courses` (contract link.v1, section 7) |
 | `RecentSessionsIntent` | - | `GET /api/sessions/history` |
 | `NextSessionIntent` | - | `GET /api/sessions` |
 | `CourseGoalsIntent` | - | `GET /api/coursegoals` |
