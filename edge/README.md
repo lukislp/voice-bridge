@@ -29,7 +29,7 @@ with `Allow`. Methods follow ADR section 6.
 | Route | Method | Counted by | Body cap | Query forwarded | Deadline |
 | --- | --- | --- | --- | --- | --- |
 | `/oauth/authorize` | `GET` | `RL_AUTHORIZE` per IP | none | yes (rebuilt, see below) | `upstream_timeout_ms` |
-| `/oauth/authorize` | `POST` | `RL_AUTHORIZE` per IP | 8 KiB | no | `upstream_timeout_ms` |
+| `/oauth/authorize` | `POST` | `RL_AUTHORIZE` per IP | 8 KiB | no | `upstream_timeout_ms` (same-origin posts only, see below) |
 | `/oauth/callback` | `GET` | `RL_CALLBACK` per IP | none | yes (rebuilt) | `upstream_timeout_ms` |
 | `/oauth/token` | `POST` | `RL_TOKEN` per IP | 4 KiB | no | at most 4.3 s |
 | `/static/<name>` (up to 3 plain segments) | `GET` | `RL_STATIC` per IP | none | no | `upstream_timeout_ms` |
@@ -57,6 +57,13 @@ The Cloudflare WAF custom rule that blocks every path and method outside the tab
 the dashboard. Its expression is in [the runbook](../docs/ops/cloudflare-setup.md) section 4, and
 `test/waf.test.ts` fails when it no longer matches `src/core/routes.ts` (`publicSurface()`, `src/core/waf.ts`).
 
+- `POST /oauth/authorize` (the address form) must come from the link page itself, or the Worker answers 403 (plain
+  text, no cookie, the function is not called). A browser sends `Origin` on every POST, so a present `Origin` must be
+  exactly the origin the request arrived at (`https://<link host>`); only without an `Origin` does
+  `Sec-Fetch-Site: same-origin` count. `null`, another host, another scheme or port, and a request with neither header
+  are refused. This stops a foreign page from auto-submitting an attacker's Alexa state with a victim's server
+  address, which would set the browser-binding cookie in the victim's browser. The function checks the same rule
+  again (`internal/core/origin.go`), so a request that skipped the Worker is refused there as well.
 - POST bodies must be `application/x-www-form-urlencoded` (optionally `charset=utf-8`); anything else is 415.
   The size is checked by declared length and again while reading, before the function is called.
 - The query string of the authorize page and the callback is rebuilt pair by pair in the received order, each
@@ -89,6 +96,8 @@ identifying header of a proxy or of Cloudflare is dropped by default.
 | `x-vb-client-authorization: <value>` | `POST /oauth/token`, when the client sent `Authorization: Basic ...` |
 | `cookie: __Host-vb_bind=<value>` | `GET /oauth/callback` only, when the incoming `Cookie` holds exactly one valid binding cookie (see below) |
 | `accept-language: <tag>` | `GET`/`POST /oauth/authorize` and `GET /oauth/callback` (the routes that render a page), only when the client's `Accept-Language` matches a supported language; `<tag>` is a bare `de` or `en`, never the raw header (see below) |
+| `origin: https://<link host>` | `POST /oauth/authorize` only, and only when the client's `Origin` is exactly the origin the request arrived at (the Worker never forwards the client's own string, and a different `Origin` is a 403) |
+| `sec-fetch-site: same-origin` | `POST /oauth/authorize` only, and only when the client sent exactly `same-origin` (any other value is not forwarded) |
 | `host`, `x-amz-date`, `x-amz-content-sha256`, `authorization` (the SigV4 signature) | always, set by the signer |
 
 No client address, `cf-*` header, `x-forwarded-*`, user agent, other cookie or referer is forwarded, and the raw
@@ -163,7 +172,7 @@ Rotating `RATE_LIMIT_KEY_SECRET` only resets the counters.
 | `app_id` | Lower-case id of the app (`a-z`, `0-9`, `-`). Only checked for shape. |
 | `region` | Must be `eu-west-1`. |
 | `link_origin` | The function URL origin, `https://<id>.lambda-url.eu-west-1.on.aws` (OpenTofu output `link_function_url`, without the trailing slash). Any other host is refused, so a signature never goes elsewhere. |
-| `upstream_timeout_ms` | Optional, 1000 to 25000, default 10000. The token route is additionally capped at 4300. |
+| `upstream_timeout_ms` | Optional, 1000 to 25000, default 10000. The token route is additionally capped at 4300. The link function's own timeout is 10 s and it answers its pages within 8.5 s (`timeouts.link_budget_ms` in the profile), so keep this at 10000 or more: the Worker must not give up before the function has answered. |
 
 The rate limit counts are in `ratelimits` and must match `LIMIT_POLICY` (see Rate limits above). `limit_periods`
 is gone from `APP_CONFIG`: the windows now come from `LIMIT_POLICY`; a leftover `limit_periods` is ignored.

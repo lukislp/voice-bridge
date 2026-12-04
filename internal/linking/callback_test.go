@@ -321,7 +321,7 @@ func TestCallbackRedirectIndexOutsideProfile(t *testing.T) {
 	f := newFixture(t)
 	form := submitForm(testAddress)
 	form.Set("redirect_uri", testRedirect1)
-	state := parseLocation(t, f.svc.Submit(context.Background(), form).Location).Query().Get("state")
+	state := parseLocation(t, f.svc.Submit(context.Background(), form, ownSource).Location).Query().Get("state")
 	one := profileWith(t, func(m map[string]any) {
 		m["alexa"].(map[string]any)["redirect_uris"] = []string{testRedirect0}
 	})

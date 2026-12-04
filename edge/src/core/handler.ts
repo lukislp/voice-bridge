@@ -163,7 +163,7 @@ export function createHandler(config: AppConfig, deps: Deps): (request: Request)
     }
 
     // The media type is checked before the body is read: a wrong one never costs a read.
-    const built = buildUpstreamHeaders(route, request.headers);
+    const built = buildUpstreamHeaders(route, request.headers, url.origin);
     if (!built.ok) {
       return toResponse(refuse(built.reason, route.id));
     }

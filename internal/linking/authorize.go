@@ -91,10 +91,27 @@ func (s *Service) Authorize(q url.Values) Result {
 	return Result{Kind: ShowAddressPage, Status: ports.StatusOK, Page: Page{DisplayName: s.cfg.Profile.DisplayName, Params: p}}
 }
 
+// Source is where a submitted form came from, as the browser stated it (the Origin and
+// Sec-Fetch-Site request headers, forwarded by the edge in normalised form).
+type Source struct {
+	Origin    string
+	FetchSite string
+}
+
 // Submit answers POST /oauth/authorize (ADR 0001, section 6, steps 3 and 4): it re-validates
 // the assistant's parameters, normalises and checks the address, probes the server and sends
 // the browser to the server's connect page.
-func (s *Service) Submit(ctx context.Context, form url.Values) Result {
+func (s *Service) Submit(ctx context.Context, form url.Values, src Source) Result {
+	// Only the link page itself may post the form: a foreign page that submits it for a visitor
+	// would get the binding cookie set in the visitor's browser. Refused before anything else, so
+	// no cookie, no probe and no key load follow.
+	if !core.SameOriginSubmit(s.cfg.Profile.LinkHost, src.Origin, src.FetchSite) {
+		return s.errorPage(ports.StatusForbidden, ProblemBadRequest)
+	}
+	// One deadline for the whole submit, key load and both probes: the function answers with its
+	// own page before the platform cuts it off.
+	ctx, cancel := context.WithTimeout(ctx, core.Duration(s.cfg.Profile.Timeouts.LinkBudgetMS))
+	defer cancel()
 	p, ri, bad := s.checkParams(form)
 	if bad != nil {
 		return *bad

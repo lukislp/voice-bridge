@@ -265,7 +265,10 @@ Alexa     ──(8)──▶ Worker ──▶ link fn  POST /oauth/token (refres
    (proves a StudyAtrium server answers) and `GET <origin>/api/auth/oauth-clients/<server client id>`
    (the built-in client exists and is enabled). Failures render the page again with a specific
    message: not reachable, not a StudyAtrium server, or "voice assistants are switched off on this
-   server; ask its operator" (`Alexa__Enabled=false`).
+   server; ask its operator" (`Alexa__Enabled=false`). The post is accepted only from the link page
+   itself (`Origin` equal to `https://<link host>`, or no `Origin` and `Sec-Fetch-Site: same-origin`);
+   otherwise it is refused with the generic error page (403) before any probe, and no cookie is set.
+   The whole request, key load included, has one deadline, `timeouts.link_budget_ms` of the profile.
 4. **Redirect to the server.** The bridge draws the browser binding (32 random bytes, the cookie
    value is their base64url form, 43 characters), seals `s` with the SHA-256 of that value as `bb`,
    derives the verifier `v` from its nonce, and answers `303` to
@@ -516,7 +519,7 @@ later whether a shared module is worth it.
 
 | Item | Decision |
 | --- | --- |
-| Functions | Two per instance: `voice-bridge-<app>-skill` (Alexa trigger only, no URL) and `voice-bridge-<app>-link` (function URL). Same zip, `provided.al2023`, arm64, the binary `bootstrap` built from `cmd/<app>`, the mode chosen by an environment variable. Runtime adapter: the Lambda Web Adapter layer as in push-relay, with the Alexa event on its pass-through path (decision Q10). Memory 128 MB; timeout 7 s (skill) and 5 s (link). |
+| Functions | Two per instance: `voice-bridge-<app>-skill` (Alexa trigger only, no URL) and `voice-bridge-<app>-link` (function URL). Same zip, `provided.al2023`, arm64, the binary `bootstrap` built from `cmd/<app>`, the mode chosen by an environment variable. Runtime adapter: the Lambda Web Adapter layer as in push-relay, with the Alexa event on its pass-through path (decision Q10). Memory 128 MB; timeout 7 s (skill) and 10 s (link, see the amendment of 2026-12-04). |
 | Entry | Skill: the Alexa trigger with `event_source_token`. Link: function URL with `AWS_IAM`, invoked only by the Worker's IAM user (`lambda:InvokedViaFunctionUrl`). |
 | Edge | Worker `voice-bridge-edge-<app>` on `voice.studyatrium.app` (decision Q1); route allow-list `/oauth/authorize`, `/oauth/callback`, `/oauth/token`, `/static/*`, `/healthz`; SigV4 to the function URL; per-IP limits; Workers Logs and Logpush off. The Worker builds the request headers to the function from scratch: `content-type` on POST routes, `X-VB-Client-Authorization` on `POST /oauth/token` (section 6, step 7), the `__Host-vb_bind` cookie on `GET /oauth/callback` only (step 6), and the signer's headers; nothing else of the client's is forwarded. Port 443 and a publicly trusted certificate, as Amazon requires. |
 | Roles | One execution role per function under a `voice-bridge-*` permission boundary; SSM read on its own key paths only; `logs:*` denied. |
@@ -776,3 +779,14 @@ The proposal listed fourteen open questions. The owner accepted every recommende
   characters. Section 5 now allows 2,048, the token parser 4,096 characters, and contract link.v1
   requires a server to accept a `state` of up to 4,096 characters on the connect flow
   (studylife accepts it since its connect DTO was raised to 4,096).
+- 2026-12-04: two audit findings on steps 3 and 4. (M4) The link function's timeout was 5 s while
+  step 3 can spend a key load (up to 4 s) and two probes (4.5 s each). The profile gains
+  `timeouts.link_budget_ms` (StudyAtrium: 8.5 s; at least `server_call_ms`, at most 9 s), which bounds
+  `POST /oauth/authorize` and `GET /oauth/callback` as a whole, so the function answers with its own
+  error page; the link function's timeout is now 10 s, equal to the Worker's `upstream_timeout_ms`, which
+  the function's own deadline beats. The token endpoint keeps its 4 s deadline (Amazon's 4.5 s) and the
+  Worker's 4.3 s cap. (M5) `POST /oauth/authorize` is same-origin only: the Worker refuses a cross-site
+  post with 403 and forwards the validated `Origin` and `Sec-Fetch-Site` values (`edge/README.md`,
+  Headers), and the function checks the same rule again, so a foreign page cannot auto-submit an
+  attacker's `state` with a victim's server address and make the bridge set the binding cookie in the
+  victim's browser.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildUpstreamHeaders } from "../src/core/headers.js";
 import { MAX_ACCEPT_LANGUAGE_LENGTH, normalizeLanguage, SUPPORTED_PAGE_LANGUAGES } from "../src/core/language.js";
 import { matchRoute } from "../src/core/routes.js";
+import { OWN_ORIGIN } from "./helpers.js";
 
 // The link function's page texts: the Go source of truth for the supported languages.
 const goSource = import.meta.glob("../../internal/adapters/httpserver/texts.go", {
@@ -80,7 +81,8 @@ describe("forwarded only on the routes that render a page", () => {
   function sent(method: string, path: string, extra: Record<string, string> = {}): string | null {
     const result = buildUpstreamHeaders(
       route(method, path),
-      new Headers({ "accept-language": "de-AT,en;q=0.5", "content-type": "application/x-www-form-urlencoded", ...extra }),
+      new Headers({ "accept-language": "de-AT,en;q=0.5", "content-type": "application/x-www-form-urlencoded", origin: OWN_ORIGIN, ...extra }),
+      OWN_ORIGIN,
     );
     if (!result.ok) {
       throw new Error("refused");

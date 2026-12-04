@@ -134,7 +134,7 @@ describe("worker entry with the real bindings", () => {
       new Request(`https://${HOST}/oauth/authorize`, {
         method: "POST",
         body: "a=b",
-        headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": address },
+        headers: { "content-type": "application/x-www-form-urlencoded", origin: `https://${HOST}`, "cf-connecting-ip": address },
       });
     for (let i = 0; i < 25; i += 1) {
       statuses.push((await worker.fetch(form("198.51.100.77"), bindings)).status);

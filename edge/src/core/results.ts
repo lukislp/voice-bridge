@@ -12,6 +12,7 @@ export type RefusalKind =
   | "too_large"
   | "uri_too_long"
   | "unsupported_media_type"
+  | "cross_site"
   | "rate_limited"
   | "unavailable";
 
@@ -22,6 +23,7 @@ const STATUS: Record<RefusalKind, number> = {
   too_large: 413,
   uri_too_long: 414,
   unsupported_media_type: 415,
+  cross_site: 403,
   rate_limited: 429,
   unavailable: 503,
 };
@@ -33,6 +35,7 @@ const TEXT: Record<RefusalKind, string> = {
   too_large: "The request is too large.",
   uri_too_long: "The request address is too long.",
   unsupported_media_type: "Unsupported content type.",
+  cross_site: "The request does not come from this site.",
   rate_limited: "Too many requests. Try again in a minute.",
   unavailable: "The service is temporarily unavailable. Try again shortly.",
 };

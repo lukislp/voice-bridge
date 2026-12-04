@@ -61,7 +61,7 @@ func TestLinkHijackIsRefused(t *testing.T) {
 
 func TestSubmitSetsAFreshBindingCookie(t *testing.T) {
 	f := newFixture(t)
-	res := f.svc.Submit(context.Background(), submitForm(testAddress))
+	res := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource)
 	if len(res.SetBindCookie) != 43 || strings.ContainsAny(res.SetBindCookie, "+/=") {
 		t.Fatalf("cookie %q", res.SetBindCookie)
 	}
@@ -69,7 +69,7 @@ func TestSubmitSetsAFreshBindingCookie(t *testing.T) {
 		t.Error("the cookie value travels in the connect URL")
 	}
 	// An address page (refused address) sets no cookie.
-	bad := f.svc.Submit(context.Background(), submitForm("http://x.example.org"))
+	bad := f.svc.Submit(context.Background(), submitForm("http://x.example.org"), ownSource)
 	if bad.SetBindCookie != "" {
 		t.Error("a refused address set a cookie")
 	}
@@ -90,7 +90,7 @@ func flipLast(s string) string {
 
 func TestValidRedirect(t *testing.T) {
 	f := newFixture(t)
-	good := f.svc.Submit(context.Background(), submitForm(testAddress)).Location
+	good := f.svc.Submit(context.Background(), submitForm(testAddress), ownSource).Location
 	tests := []struct {
 		loc  string
 		want bool
