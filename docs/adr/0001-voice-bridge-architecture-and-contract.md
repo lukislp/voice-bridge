@@ -552,7 +552,7 @@ baseline in push-relay, is in section 17.
 | User's server down or slow | Skill answers "not reachable"; refresh still issues tokens | Section 6, step 8; section 9.3. |
 | User revoked the key | `401` | `LinkAccount` card; `invalid_grant` on the next refresh. |
 | Server switched `Alexa__Enabled` off | Linking refused at step 3; existing keys refused by the server (decision Q12) | Clear message; link card on the next request. |
-| Key source unreadable on cold start | Link and skill function cannot open tokens | `5xx` on the token endpoint (never `invalid_grant`); skill says "try again later"; alarm on `Errors`. |
+| Key source unreadable on cold start | Link and skill function cannot open tokens | `/healthz` loads the keys and answers `503` while they are missing; the Lambda Web Adapter's readiness check therefore fails the start, which counts as a function error and raises the `Errors` alarm (amendment of 2026-12-04; before, a key failure was a normal answer and no alarm fired). A warm function whose reload fails keeps its old keys. |
 | A kid deleted too early | Tokens of that kid stop opening | Planner invariants and retire windows of section 11; a `LinkAccount` card is the user-visible worst case. |
 | Worker credential broken | Linking and refresh fail with `5xx`; skill requests keep working until access tokens expire | Rotation state machine with proofs; alarm. |
 | Cold start on the token path | Up to a few hundred milliseconds | Budget of section 6; Go binary, no SDK. |

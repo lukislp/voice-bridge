@@ -54,14 +54,30 @@ const BindCookieName = "__Host-vb_bind"
 // bindCookieMaxAge is the lifetime of the cookie in seconds: the link state's 10 minutes.
 const bindCookieMaxAge = 600
 
+// Ready reports whether the function can serve requests (for example: its keys are loaded).
+// A nil Ready means always ready.
+type Ready func(ctx context.Context) error
+
+// Option configures New.
+type Option func(*options)
+
+type options struct{ ready Ready }
+
+// WithReady makes the health check answer 503 while ready fails.
+func WithReady(ready Ready) Option { return func(o *options) { o.ready = ready } }
+
 // New returns the handler of the link endpoints.
-func New(svc Linking) http.Handler {
+func New(svc Linking, opts ...Option) http.Handler {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	mux := http.NewServeMux()
 	h := &handler{svc: svc}
 	mux.HandleFunc(PathAuthorize, h.authorize)
 	mux.HandleFunc(PathCallback, h.callback)
 	mux.HandleFunc(PathToken, h.token)
-	mux.HandleFunc(PathHealth, health)
+	mux.Handle(PathHealth, Health(o.ready))
 	mux.HandleFunc(PathStatic+"style.css", styleSheet)
 	return secureHeaders(mux)
 }
@@ -96,14 +112,27 @@ func styleSheet(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func health(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = io.WriteString(w, "ok\n")
+// Health answers the health check: 200 "ok" when ready (or when ready is nil), 503 otherwise,
+// without naming the cause. The Lambda Web Adapter polls it before the first request, so a
+// readiness check that loads the keys also loads them before Alexa's first request arrives, and
+// a start whose keys cannot be loaded fails as a function error, which the error alarm counts.
+func Health(ready Ready) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if ready != nil {
+			if err := ready(r.Context()); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(w, "unavailable\n")
+				return
+			}
+		}
+		_, _ = io.WriteString(w, "ok\n")
+	})
 }
 
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
