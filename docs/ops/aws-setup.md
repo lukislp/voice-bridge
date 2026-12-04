@@ -334,9 +334,9 @@ gh variable set TF_VAR_skill_id     --body "amzn1.ask.skill.<uuid>"
 ```
 
 The account id is a repository secret (`AWS_ACCOUNT_ID`, not a variable and not per environment) although AWS does not
-count it as one; it is treated as public (see the conventions at the top) and the secret is a tidiness measure. A variable is printed
-in the header of every step from the first one on (the job's environment), before any `::add-mask::` step can run, and
-the first deploy showed the id there in the public logs. A secret is masked by GitHub in every line from the start,
+count it as one; it is treated as public (see the conventions at the top) and the secret is a tidiness measure. A
+variable is printed in the header of every step from the first one on (the job's environment), before any
+`::add-mask::` step can run, and the first deploy showed the id there in the public logs. A secret is masked by GitHub in every line from the start,
 including inside role ARNs. The bootstrap tfvars file (section 3) is the other place it lives, outside the repository.
 Security never relies on the id being unknown.
 

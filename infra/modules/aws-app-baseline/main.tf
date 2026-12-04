@@ -641,7 +641,7 @@ resource "aws_iam_role_policy" "rotate" {
         Sid      = "EdgeUserKeysReadOnly"
         Effect   = "Allow"
         Action   = ["iam:ListAccessKeys", "iam:GetAccessKeyLastUsed"]
-        Resource ="arn:aws:iam::${var.account_id}:user/${var.name_prefix}-${each.key}-edge"
+        Resource = "arn:aws:iam::${var.account_id}:user/${var.name_prefix}-${each.key}-edge"
       },
       {
         # Metadata only, never values. DescribeParameters has no resource-level permissions.
