@@ -67,6 +67,9 @@ type Texts struct {
 	ExpiredLink string
 	// Unreachable is spoken when the server failed or could not be reached.
 	Unreachable string
+	// TooMuchData is spoken when the server answered with more data than the bridge reads (an
+	// older server that ignores the skill's list limits, with a large account).
+	TooMuchData string
 	// Forbidden is spoken when the server refused a scope (403).
 	Forbidden string
 	// Unavailable is spoken when the bridge itself cannot serve the request.
@@ -95,27 +98,28 @@ type Texts struct {
 
 	word struct{ course, module, hour, minute, session, goal, program, note [2]string }
 
-	durationAnd       string
-	coursesSemester   string
-	programModules    string
-	studyTimeNone     string
-	studyTimeNonePast string
-	studyTimePast     string
-	studyTime         string
-	recentPrefix      string
-	recentNames       string
-	nextSession       string
-	nextSessionName   string
-	goalsCount        string
-	verbOne, verbMany string
-	programsList      string
-	programNotFound   string
-	progressZero      string
-	progress          string
-	searchNone        string
-	searchFound       string
-	notesOverview     string
-	noteTitle         string
+	durationAnd        string
+	coursesSemester    string
+	programModules     string
+	studyTimeNone      string
+	studyTimeNonePast  string
+	studyTimePast      string
+	studyTime          string
+	recentPrefix       string
+	recentNames        string
+	nextSession        string
+	nextSessionName    string
+	goalsCount         string
+	verbOne, verbMany  string
+	programsList       string
+	programNotFound    string
+	progressZero       string
+	progress           string
+	searchNone         string
+	searchFound        string
+	searchFoundAtLeast string
+	notesOverview      string
+	noteTitle          string
 
 	periodLabels   map[string]string
 	periodKeywords []keyword
@@ -239,6 +243,12 @@ func (t *Texts) SearchNotesNone(query string) string { return fmt.Sprintf(t.sear
 // SearchNotesFound answers a note search with hits; titles lists some of them.
 func (t *Texts) SearchNotesFound(count int, query, titles string) string {
 	return fmt.Sprintf(t.searchFound, t.Pluralize(count, t.word.note), query, titles)
+}
+
+// SearchNotesFoundAtLeast answers a note search whose number of hits is only known as a lower
+// bound (a limited list without its total).
+func (t *Texts) SearchNotesFoundAtLeast(count int, query, titles string) string {
+	return fmt.Sprintf(t.searchFoundAtLeast, t.Pluralize(count, t.word.note), query, titles)
 }
 
 // NotesOverview answers the total number of notes.

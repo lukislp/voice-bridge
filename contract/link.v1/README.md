@@ -261,17 +261,34 @@ exactly these calls:
 | `TimerStatusIntent` | none | `GET /api/timerstate` (read only) |
 | `StudyTimeIntent` | `TimePeriod` (today, yesterday, this week, last week, this month, last month) | today, this week, this month, last week: `GET /api/metrics/summary`; yesterday, last month: `GET /api/metrics/summary?now=<last second of yesterday or of the previous month>`; today and yesterday on a server without `hours.today`: then `GET /api/sessions/history?days=<1 or 2>&onlyCompleted=false` and, when a session of that day counts, `GET /api/courses` |
 | `RecentSessionsIntent` | none | `GET /api/sessions/history?days=7` |
-| `NextSessionIntent` | none | `GET /api/sessions` |
+| `NextSessionIntent` | none | `GET /api/sessions?from=<now, rounded up to the next second>&limit=1` |
 | `CourseGoalsIntent` | none | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | none | `GET /api/studyprograms` |
 | `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
-| `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>` |
-| `NotesOverviewIntent` | none | `GET /api/notes` |
+| `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>&limit=5&content=false` |
+| `NotesOverviewIntent` | none | `GET /api/notes?limit=0`; an empty answer without `X-Total-Count`: then `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
 | `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `AMAZON.YesIntent`, `AMAZON.NoIntent`, `SessionEndedRequest` | none | none (they also work without a link) |
 
 There is no delete, no edit and no timer start or stop. The key's scopes (section 4) MUST allow
 exactly these calls; a call outside the scopes answers `403`.
+
+**List limits.** The note and session lists are unbounded on the server, and the bridge reads at most
+256 KiB of an answer (section 8), so the three list calls ask for small answers with StudyAtrium's
+opt-in list parameters (from the StudyAtrium release with lukislp/studylife#718): `limit=N` keeps the
+first N elements and adds the header `X-Total-Count` with the number that matched before the limit
+(`limit=0`: only the count),
+`content=false` leaves each note's `content` empty, `from=` keeps the sessions that start at or after
+that naive local time, in start order. The parameters need no scope of their own. A server without
+them ignores them and sends the whole list: the skill then counts the array and finds the next
+session itself, as before. If that whole list is over 256 KiB, the skill says that the server sent
+more than it reads and that an update of StudyAtrium fixes it, not that the server is unreachable.
+
+An answer without `X-Total-Count` may also come from a new server behind a proxy that dropped the
+header, so the skill never turns a list the limit may have cut into a count: an empty answer to
+`GET /api/notes?limit=0` is followed by one `GET /api/notes` without parameters, which is counted;
+a search answer of exactly five hits is spoken as "at least five". Fewer hits than the limit, more
+than the limit, or a non-empty answer to `limit=0` are a whole list and counted as they are.
 
 The request and response bodies of these endpoints are those of the StudyAtrium server's existing
 API; this contract does not restate them and does not version them. It records only what the skill
@@ -288,7 +305,7 @@ array or object (a list endpoint answers an array; elements that are not objects
 | `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
 | `GET /api/metrics/summary(?program=)` | `ects.earned`, `ects.total`, `program.name` |
 | `GET /api/metrics/summary(?now=)` | `hours.today` (optional: absent on older servers, then the skill counts the day), `hours.week`, `hours.month`, `weeklyReport.hours` (studied hours of the active program; another missing number is a failure); `currentSemester` (`null`, or `number` and `courseCount`; absent on older servers) |
-| `GET /api/notes/search?q=`, `GET /api/notes` | the number of elements |
+| `GET /api/notes/search?q=&limit=&content=`, `GET /api/notes?limit=` | the header `X-Total-Count` (a count of at least the number of elements; anything else is a failure), else the number of elements (see "List limits" for an answer without the header); `title` of the first five hits of a search |
 | `POST /api/notes` | request `{"title": <string>, "content": <string>}`; the body of the answer is not read |
 
 How the bridge reads the answers (ADR 0001, section 9.3):
@@ -298,6 +315,7 @@ How the bridge reads the answers (ADR 0001, section 9.3):
 | `401` | A `LinkAccount` card: the user links again. |
 | `403` | A hint to check the skill's permissions on the server (a missing scope). |
 | Timeout (4.5 s per call) or `5xx` | "Your server is not reachable right now." |
+| An answer over 256 KiB | "Your server answered, but with more data than I can read out; updating StudyAtrium should fix this." |
 
 The request budget of a whole skill answer is 6 seconds. A server SHOULD answer within 3 seconds, so the
 bridge has headroom; the bridge waits up to 4.5 seconds for one call (`timeouts.server_call_ms` of the

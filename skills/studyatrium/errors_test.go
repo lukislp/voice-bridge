@@ -54,6 +54,10 @@ func TestServerFailuresMapToOutcomes(t *testing.T) {
 			"StudyAtrium konnte gerade nicht erreicht werden.", "StudyAtrium couldn't be reached right now."},
 		{"JSON of the wrong shape", reply{status: 200, body: `"text"`}, ports.OutcomeUnavailable, false,
 			"StudyAtrium konnte gerade nicht erreicht werden.", "StudyAtrium couldn't be reached right now."},
+		// The server answered, so "not reachable" would send the user looking for a network fault.
+		{"answer over the size limit", tooLarge, ports.OutcomeUnavailable, false,
+			"Dein StudyAtrium-Server hat geantwortet, aber mit mehr Daten, als ich vorlesen kann.",
+			"Your StudyAtrium server answered, but with more data than I can read out."},
 	}
 	for _, in := range everyServerIntent {
 		for _, f := range failures {

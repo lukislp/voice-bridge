@@ -15,11 +15,20 @@ import (
 // reply is a canned answer of the fake server for one path.
 type reply struct {
 	status int
+	header map[string]string
 	body   string
 	err    error
 }
 
 func ok(body string) reply { return reply{status: 200, body: body} }
+
+// okTotal is a 200 of a server that applied the list limit: the body and X-Total-Count.
+func okTotal(body, total string) reply {
+	return reply{status: 200, body: body, header: map[string]string{"X-Total-Count": total}}
+}
+
+// tooLarge is an answer over the bridge's size limit (ports.ErrReplyTooLarge).
+var tooLarge = reply{err: ports.ErrReplyTooLarge}
 
 // call is one recorded call to the fake server.
 type call struct {
@@ -35,6 +44,9 @@ type call struct {
 type fakeServer struct {
 	mu      sync.Mutex
 	replies map[string]reply
+	// byQuery, when it has the key "<path>?<encoded query>", answers that exact call instead
+	// of replies (a call with no query has the key "<path>?").
+	byQuery map[string]reply
 	calls   []call
 	onCall  func(ctx context.Context, path string) error
 }
@@ -46,6 +58,9 @@ func (f *fakeServer) do(ctx context.Context, c call) (ports.ServerReply, error) 
 	f.calls = append(f.calls, c)
 	hook := f.onCall
 	r, found := f.replies[c.path]
+	if q, ok := f.byQuery[c.path+"?"+c.query.Encode()]; ok {
+		r, found = q, true
+	}
 	f.mu.Unlock()
 	if hook != nil {
 		if err := hook(ctx, c.path); err != nil {
@@ -58,7 +73,7 @@ func (f *fakeServer) do(ctx context.Context, c call) (ports.ServerReply, error) 
 	if r.err != nil {
 		return ports.ServerReply{}, errors.Join(ports.ErrServerUnreachable, r.err)
 	}
-	return ports.ServerReply{Status: r.status, Body: []byte(r.body)}, nil
+	return ports.ServerReply{Status: r.status, Header: r.header, Body: []byte(r.body)}, nil
 }
 
 func (f *fakeServer) Get(ctx context.Context, path string, query url.Values) (ports.ServerReply, error) {
