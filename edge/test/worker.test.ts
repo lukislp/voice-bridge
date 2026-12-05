@@ -268,11 +268,22 @@ describe("the wrangler template keeps nothing", () => {
       { ...good, workers_dev: true },
       { ...good, env: { production: { observability: { enabled: true } } } },
       { ...good, env: { production: { tail_consumers: [{ service: "tail" }] } } },
+      { ...good, preview_urls: true },
+      { ...good, streaming_tail_consumers: [{ service: "tail" }] },
+      { ...good, env: { production: { workers_dev: true } } },
+      { ...good, env: { production: { preview_urls: true } } },
+      { ...good, env: { production: { streaming_tail_consumers: [{ service: "tail" }] } } },
     ];
     for (const config of bad) {
       expect(checkLogSettings(config), JSON.stringify(config).slice(0, 80)).not.toEqual([]);
     }
     expect(checkLogSettings(null)).not.toEqual([]);
+  });
+
+  it("accepts an environment that leaves the address settings out or keeps them off", () => {
+    const good = JSON.parse(JSON.stringify(wrangler)) as Record<string, unknown>;
+    const withEnv = { ...good, env: { production: { workers_dev: false, preview_urls: false }, staging: {} } };
+    expect(checkLogSettings(withEnv)).toEqual([]);
   });
 
   it("declares no storage, queue, analytics or database binding", () => {

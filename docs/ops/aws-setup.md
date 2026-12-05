@@ -101,7 +101,8 @@ assumes `voice-bridge-deploy`. GitHub tells the two jobs apart by their environm
    ```
 
    `state_access_principal_arns` must contain the identity that runs this step: the bucket policy denies everyone
-   else, the root user included, apart from the deploy role. Use the role or user ARN, not a session ARN. The bucket
+   else, the root user included, apart from the deploy role and the plan role (which reads the state of `live/`).
+   Use the role or user ARN, not a session ARN. The bucket
    name must differ from the one of push-relay: each repository has its own bucket that only its own deploy and plan
    roles can read. The plan environment's name defaults to `plan`; set `github_plan_environment` in the file only if
    you want another name (it must differ from `github_environment`), and then use that name in section 7.
@@ -254,6 +255,23 @@ for the link key, 372 days for the token key (a refresh token lives 365 days fro
 margin). The client secret stays manual: add the new one under a new `kid`, enter it in the console, delete the old
 one once the console shows the new one.
 
+### If a key is lost or exposed
+
+Nothing else holds a copy: a key that is gone from Parameter Store cannot be recovered, only replaced. What a user
+notices depends on the type (ADR 0001, section 11 has the activation rules):
+
+| Key | Effect of losing it | Recovery |
+| --- | --- | --- |
+| `token` (every kid of it) | Every access and refresh token fails verification: all users link again in the Alexa app. | Create a new token key as above, with a kid whose hour has already begun; the functions pick it up as ADR 0001, section 11 describes. |
+| `link` | Linking in progress fails and starts over; linked users are not affected. | Create a new link key as above. |
+| `client-secret` | The link function refuses Alexa's token calls. | Create a new one under a new `kid`, enter it in the Alexa console, delete the old one. |
+
+One kid of a type that has a successor can be deleted without effect once its retire window is over. If a key was
+**exposed** rather than lost, treat it as lost: create the successor first, then delete the exposed parameter (for
+the token key, users link again). A rotation that deleted the token keys by mistake is the same case: find the run in
+the Actions tab, create the new token key by hand, and tell users to link again. The rotation tool plans from the
+kids it finds ([docs/rotation-tool.md](../rotation-tool.md)), so a dry run shows what it does next.
+
 ## 6. Deploy the infrastructure
 
 Configure the two GitHub environments first (section 7), then run the workflow **Deploy infra** (`workflow_dispatch`)
@@ -261,13 +279,13 @@ for `APP`. The plan job runs at once with the read-only plan role (it needs no a
 the reviewer reads its output, and approves the apply job in the `production` environment, which applies the saved
 plan with the deploy role.
 
-The workflow input `package_source` is `stub` (the default) or `build`. `build` runs
+The workflow input `package_source` is `build` (the default) or `stub`. `build` runs
 `infra/scripts/build-package.sh`: `./cmd/APP` is compiled for `linux/arm64` with `CGO_ENABLED=0`, `-trimpath` and no
 build id or VCS stamp, stored as `bootstrap` in a zip together with `skills/APP/profile.json` at the path
 `TF_VAR_profile_path` names, and the base64 SHA-256 of the zip is handed to OpenTofu. It stops when `cmd/APP` or the
-profile does not exist, and the workflow fails early with a clear message while `go.mod` is missing. All of that
-comes with phase 1, so until then the deploy uses `stub`, the default: an inert placeholder that exits. Switch to
-`build` once phase 1 is merged.
+profile does not exist, and the workflow fails early with a clear message when `go.mod` is missing. Use `build` for
+every real deploy. `stub` is an inert placeholder that answers nothing: it exists only for a first deploy before the
+binary does, and choosing it on a live instance takes the skill down.
 
 The workflow is inert until section 7 is done: both jobs refuse to start while a variable is missing, and the roles
 they would assume do not exist before the bootstrap.
@@ -389,7 +407,7 @@ one, add up `tofu output alarm_count` of every app of both projects.
 
 The Worker signs requests with the access key of the IAM user `PREFIX-APP-edge`, created by OpenTofu without a key (a
 key resource would put the secret into the state). The deploy role is explicitly denied `iam:CreateAccessKey`, so
-only the owner can do this: the rotation role cannot create or delete access keys either.
+only the owner can do this: the rotation role holds no access key right either.
 The Worker (`edge/`) exists and takes the key as its secret `AWS_CREDENTIALS` (a JSON object with the members
 `access_key_id` and `secret_access_key`; see `docs/ops/cloudflare-setup.md`, section 3). The key is handed over with
 `wrangler secret bulk` from a private temporary file that is removed at once, without an intermediate variable, history
@@ -415,25 +433,30 @@ changed, set the old key `Inactive`, delete it after a day without errors.
 
 The bootstrap can create one rotation role per app (`rotation_apps`), trusted from the GitHub environment
 `rotation-APP`. The deploy role cannot create it (it may not touch access keys, on purpose). The rotation tool
-(`tools/rotate`) and the `Rotate keys` workflow use it for the **link and token keys only**. What the role can do:
-list the access keys of exactly one IAM user, `PREFIX-APP-edge`, and read when each was last used (read only: the
-tool does not rotate the edge credential, see [docs/rotation-tool.md](../rotation-tool.md), so the role cannot create,
-deactivate or delete an access key; that right comes with the edge rotation); write and delete, never read,
-`/PREFIX/APP/{link,token}/*`; list parameter names (the tool lists the kids with `DescribeParameters`, which
-returns names and types, never a value); read the function URL configuration of `PREFIX-APP-*`; publish to the
-alarm topic `PREFIX-APP-alarms`. It is denied overwriting a key parameter, every SSM read and `kms:Decrypt`, and
-every SSM action on `client-secret`. The deploy role is denied every change to it. The tool needs no permission that
-the role lacks. After a change to the role's policy, the owner applies the bootstrap again (section 3).
+(`tools/rotate`) and the `Rotate keys` workflow use it for the **link and token keys only**. What the role can do,
+and nothing else (these are the four calls the tool makes): write and delete, never read, `/PREFIX/APP/{link,token}/*`
+(`PutParameter`, `DeleteParameter`); list parameter names (the tool lists the kids with `DescribeParameters`, which
+returns names and types, never a value); publish to the alarm topic `PREFIX-APP-alarms`. It holds no IAM, Lambda or
+access key right: the tool does not rotate the edge credential (see [docs/rotation-tool.md](../rotation-tool.md)),
+so that right comes with the edge rotation, not before. It is denied overwriting a key parameter, every SSM read and
+`kms:Decrypt`, and every SSM action on `client-secret`. The deploy role is denied every change to it. The tool needs
+no permission that the role lacks. After a change to the role's policy, the owner applies the bootstrap again
+(section 3).
+
+**Who can assume the role.** The trust names the repository and owner by id, the environment `rotation-APP` and the
+workflow `rotate-keys.yml` on `main` (the OIDC claim `job_workflow_ref`). The tool is built from the checked-out
+commit of `main` and runs with the role, so whoever can merge to `main` can change what runs with it; the role limits
+the damage (it cannot read a key, overwrite one or touch the client secret) but it can still delete the token keys,
+which makes every user link again, or stage a key. Keep merges to `main` reviewed by you: a ruleset that requires code
+owner review for `.github/`, `tools/`, `infra/` and `go.mod`, the bot App not in the bypass list, and the bot's App
+key stored as a secret of an environment limited to `main` rather than of the repository.
 
 Steps, in this order. Do them after the first key set of each type exists (section 5) and the functions run with
 `VB_KEY_SOURCE=ssm`:
 
-1. **Create the role.** Add `rotation_apps = ["studyatrium"]` to the bootstrap tfvars file, plan and apply as in
-   section 3. The plan should add the role and its policy and change only `aws_iam_role_policy.deploy` (the new deny
-   on the rotation role). Note the output `rotation_role_arns`.
-2. **Create the GitHub environment** `rotation-APP`, limited to `main`, without a required reviewer, and give it the
-   role ARN as an environment **secret**. It is not sensitive, but a variable would be printed in the header of every
-   step before anything can mask it, and it contains the account id:
+1. **Create the GitHub environment** `rotation-APP` first, limited to `main`, without a required reviewer. A workflow
+   that names an environment creates it when it does not exist, without a branch policy, so the environment must exist
+   with its policy before the role that trusts it does:
 
    ```sh
    gh api -X PUT repos/lukislp/voice-bridge/environments/rotation-studyatrium --input - <<'JSON'
@@ -441,9 +464,19 @@ Steps, in this order. Do them after the first key set of each type exists (secti
    JSON
    gh api -X POST repos/lukislp/voice-bridge/environments/rotation-studyatrium/deployment-branch-policies \
      -f name=main -f type=branch
+   ```
+
+2. **Create the role.** Add `rotation_apps = ["studyatrium"]` to the bootstrap tfvars file, plan and apply as in
+   section 3. The plan should add the role and its policy and change only `aws_iam_role_policy.deploy` (the new deny
+   on the rotation role). Note the output `rotation_role_arns`. Give the environment the role ARN as an environment
+   **secret** (not sensitive, but a variable would be printed in the header of every step before anything can mask
+   it, and it contains the account id), and set the app list:
+
+   ```sh
    gh secret set AWS_ROTATION_ROLE_ARN --env rotation-studyatrium --body "<rotation_role_arns[studyatrium]>"
    gh variable set ROTATION_APPS --body '["studyatrium"]'
    ```
+
 
    Do **not** set `ROTATION_SCHEDULE_ENABLED` yet: without it the daily schedule does nothing.
 3. **Dry run.** Actions, `Rotate keys`, Run workflow from `main` with the defaults (`dry_run` on, `force` none). The job
@@ -505,7 +538,8 @@ curl -s -o /dev/null -w '%{http_code}\n' --aws-sigv4 "aws:amz:$R:lambda" \
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 ```
 
-With the stub package this call returns a server error (not 403) and `Invocations` shows a `Sum` of 1 a few minutes
+With the real package the link function answers an unsigned call it somehow receives with an error, not 403 (a
+stub package gives a server error); `Invocations` shows a `Sum` of 1 a few minutes
 later. Whether a refused call is also **not billed** cannot be read from a metric; check the next day's bill or treat
 it as open.
 

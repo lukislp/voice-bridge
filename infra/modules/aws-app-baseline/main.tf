@@ -21,6 +21,9 @@ locals {
   # required reviewer and, like the deploy environment, deploys from main only.
   plan_subject = "${local.repo_subject_prefix}:environment:${var.github_plan_environment}"
 
+  # The workflow file that runs the rotation tool, as the OIDC claim job_workflow_ref names it.
+  rotation_workflow_ref = "${var.github_owner}/${var.github_repository}/.github/workflows/rotate-keys.yml@refs/heads/main"
+
   # The plan role reads the state of the live configurations only (key live/<app>/terraform.tfstate, as the
   # Deploy infra workflow initialises it), never the optional bootstrap state under bootstrap/.
   plan_state_objects_arn = "${aws_s3_bucket.state.arn}/live/*"
@@ -321,10 +324,12 @@ resource "aws_iam_role_policy" "deploy" {
         Resource = aws_s3_bucket.state.arn
       },
       {
-        Sid      = "StateObjects"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.state.arn}/*"
+        Sid    = "StateObjects"
+        Effect = "Allow"
+        Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        # live/ only: the bootstrap state (bootstrap/...) and anything else in the bucket stay out of reach.
+        # The native lock object (live/APP/terraform.tfstate.tflock) is below the same prefix.
+        Resource = "${aws_s3_bucket.state.arn}/live/*"
       },
       {
         Sid    = "ManageOwnFunctions"
@@ -382,9 +387,12 @@ resource "aws_iam_role_policy" "deploy" {
         ]
       },
       {
+        # iam:UpdateAssumeRolePolicy is not listed on purpose: that action does not carry the
+        # iam:PermissionsBoundary key, so an Allow with this condition never matched it. Granting it without the
+        # condition would let this role re-point the trust of an execution role, which can read keys.
         Sid      = "CreateOrChangeRolesOnlyWithTheExecutionBoundary"
         Effect   = "Allow"
-        Action   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:UpdateAssumeRolePolicy"]
+        Action   = ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy"]
         Resource = "arn:aws:iam::${var.account_id}:role/${var.name_prefix}-*"
         Condition = {
           StringEquals = { "iam:PermissionsBoundary" = local.exec_boundary_arn }
@@ -566,8 +574,9 @@ resource "aws_iam_role_policy" "deploy" {
 }
 
 # Rotation roles: one per app, created here because the deploy role cannot create a role that may touch access
-# keys. Each one stages and retires the rotating keys (link and token) of exactly one app, can only read (not
-# create or delete) the Worker's access keys, and can never read a key value. The client secret stays manual (ADR 0001, section 4).
+# keys. Each one stages and retires the rotating keys (link and token) of exactly one app and can never read a key
+# value. It holds no IAM, Lambda or access key right: the tool calls only SSM and SNS. The client secret stays manual
+# (ADR 0001, section 4).
 locals {
   rotation_role_names = { for app in var.rotation_apps : app => "${var.name_prefix}-${app}-rotate" }
   rotation_role_arns  = { for app, name in local.rotation_role_names : app => "arn:aws:iam::${var.account_id}:role/${name}" }
@@ -620,6 +629,9 @@ resource "aws_iam_role" "rotate" {
         StringEquals = {
           "${local.oidc_host}:aud" = "sts.amazonaws.com"
           "${local.oidc_host}:sub" = "${local.repo_subject_prefix}:environment:rotation-${each.key}"
+          # Only the rotation workflow on main may assume the role, not another workflow that names the same
+          # environment. The tool is built from the checked-out commit, so this limits what can run with the role.
+          "${local.oidc_host}:job_workflow_ref" = local.rotation_workflow_ref
         }
       }
     }]
@@ -636,14 +648,6 @@ resource "aws_iam_role_policy" "rotate" {
     Version = "2012-10-17"
     Statement = [
       {
-        # Read only. The tool does not rotate the edge credential yet, so creating, deactivating and deleting
-        # the edge user's access keys is not granted; add it with the edge rotation, not before.
-        Sid      = "EdgeUserKeysReadOnly"
-        Effect   = "Allow"
-        Action   = ["iam:ListAccessKeys", "iam:GetAccessKeyLastUsed"]
-        Resource = "arn:aws:iam::${var.account_id}:user/${var.name_prefix}-${each.key}-edge"
-      },
-      {
         # Metadata only, never values. DescribeParameters has no resource-level permissions.
         Sid      = "ListKeyMetadata"
         Effect   = "Allow"
@@ -654,14 +658,8 @@ resource "aws_iam_role_policy" "rotate" {
         # Write and delete, never read.
         Sid      = "StageAndRetireRotatingKeys"
         Effect   = "Allow"
-        Action   = ["ssm:PutParameter", "ssm:DeleteParameter", "ssm:AddTagsToResource"]
+        Action   = ["ssm:PutParameter", "ssm:DeleteParameter"]
         Resource = local.rotation_key_arns[each.key]
-      },
-      {
-        Sid      = "ReadFunctionUrls"
-        Effect   = "Allow"
-        Action   = ["lambda:GetFunctionUrlConfig"]
-        Resource = "arn:aws:lambda:${var.region}:${var.account_id}:function:${var.name_prefix}-${each.key}-*"
       },
       {
         Sid      = "Alert"

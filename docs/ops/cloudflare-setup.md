@@ -193,8 +193,7 @@ After every deploy:
    `https://voice.studyatrium.app/oauth/token`. A `POST` to `/oauth/token` without a body is the Worker's own 415.
    Without the rule the two answers are 404 and 405.
 3. The first real linking exercises `/oauth/authorize`, `/oauth/callback` and `/oauth/token` (ADR 0001 section 18,
-   phase 4). Until the link function has its phase 1 code, the function URL answers the stub's error and the
-   Worker turns it into 503.
+   phase 4). If the function URL is unreachable or answers with a platform error, the Worker turns it into 503.
 4. Repeat the log check of section 7 once; a deployment from an old copy of the configuration can switch a log
    setting back on.
 

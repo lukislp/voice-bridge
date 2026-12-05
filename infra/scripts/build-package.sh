@@ -7,8 +7,8 @@
 # The profile path must lie under /var/task (a Lambda zip is unpacked there). The output directory
 # receives voice-bridge.zip. The last two lines printed are TF_VAR_package_path and TF_VAR_package_hash,
 # ready to append to $GITHUB_ENV. The build is meant to be reproducible: no cgo, no build paths, no VCS
-# stamp, sorted entries, a fixed zip time. This script is a proposal that phase 1 may replace with a Go
-# packaging tool, as the sibling project did.
+# stamp, sorted entries, a fixed zip time. A Go packaging tool could replace this script, as in the
+# sibling project.
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
@@ -40,7 +40,7 @@ esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 profile_source="${PROFILE_SOURCE:-$root/skills/$app/profile.json}"
 if [ ! -d "$root/cmd/$app" ]; then
-  echo "cmd/$app does not exist yet: the instance binary comes with phase 1 (use package_source stub until then)" >&2
+  echo "cmd/$app does not exist yet: check the app id (the instance binary lives in cmd/APP)" >&2
   exit 1
 fi
 if [ ! -f "$profile_source" ]; then
