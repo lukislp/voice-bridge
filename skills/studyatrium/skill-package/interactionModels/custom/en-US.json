@@ -4,10 +4,15 @@
       "invocationName": "study atrium",
       "intents": [
         { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": ["what can you do", "what can I ask"] },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": ["thanks", "thank you", "no thanks", "nothing", "nothing else", "that's it"]
+        },
         { "name": "AMAZON.FallbackIntent", "samples": [] },
         { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.YesIntent", "samples": [] },
+        { "name": "AMAZON.NoIntent", "samples": [] },
         {
           "name": "TestIntent",
           "slots": [],
@@ -22,7 +27,9 @@
             "what courses do I have",
             "list my courses",
             "count my courses",
-            "number of courses"
+            "number of courses",
+            "how many courses do I have this semester",
+            "what courses do I have this semester"
           ]
         },
         {
@@ -45,7 +52,10 @@
             "how many hours have I studied {TimePeriod}",
             "how long did I learn {TimePeriod}",
             "what is my study time {TimePeriod}",
-            "study time {TimePeriod}"
+            "study time {TimePeriod}",
+            "how long have I studied",
+            "how much have I studied",
+            "how many hours have I studied"
           ]
         },
         {
@@ -67,7 +77,9 @@
             "next study session",
             "when do I study next",
             "what is my next session",
-            "when is my next session"
+            "when is my next session",
+            "what is coming up next",
+            "what's next"
           ]
         },
         {
@@ -102,7 +114,11 @@
             "how many credits do I have in {ProgramName}",
             "progress in the program {ProgramName}",
             "show my progress for {ProgramName}",
-            "what is my progress"
+            "what is my progress",
+            "how many credits do I have",
+            "how many ECTS do I have",
+            "what is my progress in my program {ProgramName}",
+            "how far am I in the program {ProgramName}"
           ]
         },
         {
@@ -162,6 +178,10 @@
             {
               "id": "today",
               "name": { "value": "today", "synonyms": ["right now", "so far today"] }
+            },
+            {
+              "id": "yesterday",
+              "name": { "value": "yesterday", "synonyms": [] }
             },
             {
               "id": "this_week",

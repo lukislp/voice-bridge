@@ -239,6 +239,65 @@ func TestKeysUnavailable(t *testing.T) {
 	}
 }
 
+func TestLinkFreeIntentsRunWithoutALink(t *testing.T) {
+	cases := map[string]func(f *fixture) string{
+		"no token":      func(*fixture) string { return "" },
+		"invalid token": func(*fixture) string { return "hello" },
+		"keys error":    func(f *fixture) string { f.keys.err = ports.ErrKeysUnavailable; return "" },
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.skill.linkFree = map[string]bool{"AMAZON.HelpIntent": true}
+			f.skill.resp = ports.SkillResponse{Speech: "help", Reprompt: "what?"}
+			// A link-free intent that reaches for the server anyway gets nothing from it.
+			var callErr error
+			f.skill.run = func(ctx context.Context, server ports.ServerClient) {
+				_, callErr = server.Get(ctx, "/api/courses", nil)
+			}
+			tok := setup(f)
+			o := f.handle(t, f.body(t, reqOpts{typ: alexa.TypeIntent, intent: "AMAZON.HelpIntent", token: tok, locale: "en-GB"}))
+			if o.speech() != "help" || o.ends() || o.cardType() != "" {
+				t.Fatalf("response = %+v", o.Response)
+			}
+			req := f.skill.last(t)
+			if req.Linked || req.Intent != "AMAZON.HelpIntent" || req.Locale != "en-GB" {
+				t.Errorf("request = %+v", req)
+			}
+			if req.Location == nil || req.Location.String() != "Europe/Berlin" {
+				t.Errorf("location = %v, want the profile's default", req.Location)
+			}
+			if !errors.Is(callErr, ports.ErrServerUnreachable) {
+				t.Errorf("server call err = %v, want unreachable", callErr)
+			}
+			if n := len(f.up.recorded()); n != 0 {
+				t.Errorf("upstream calls = %d", n)
+			}
+		})
+	}
+}
+
+func TestLinkFreeIntentWithALinkIsLinked(t *testing.T) {
+	f := newFixture(t)
+	f.skill.linkFree = map[string]bool{"AMAZON.HelpIntent": true}
+	f.handle(t, f.body(t, reqOpts{typ: alexa.TypeIntent, intent: "AMAZON.HelpIntent", token: f.token(t, core.TypeAccess, "Asia/Tokyo")}))
+	if req := f.skill.last(t); !req.Linked || req.Location.String() != "Asia/Tokyo" {
+		t.Errorf("request = %+v", req)
+	}
+}
+
+func TestLaunchAndDataIntentsStillNeedALink(t *testing.T) {
+	for _, opts := range []reqOpts{{typ: alexa.TypeLaunch}, {typ: alexa.TypeIntent, intent: "CoursesIntent"}} {
+		f := newFixture(t)
+		// Even an intent the skill lists does not make a launch link-free.
+		f.skill.linkFree = map[string]bool{"AMAZON.HelpIntent": true, "": true}
+		o := f.handle(t, f.body(t, opts))
+		if o.cardType() != "LinkAccount" || f.skill.calls() != 0 {
+			t.Errorf("%+v: response = %+v", opts, o.Response)
+		}
+	}
+}
+
 func TestLocaleResolution(t *testing.T) {
 	cases := []struct{ requested, want string }{
 		{"en-US", "en-US"},

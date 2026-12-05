@@ -4,10 +4,15 @@
       "invocationName": "study atrium",
       "intents": [
         { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": ["was kann ich dich fragen", "was kann ich fragen"] },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": ["danke", "vielen dank", "das wars", "das war alles", "nichts mehr", "nichts weiter"]
+        },
         { "name": "AMAZON.FallbackIntent", "samples": [] },
         { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.YesIntent", "samples": [] },
+        { "name": "AMAZON.NoIntent", "samples": [] },
         {
           "name": "TestIntent",
           "slots": [],
@@ -22,7 +27,9 @@
             "welche Kurse habe ich",
             "zeig meine Kurse",
             "zähle meine Kurse",
-            "Anzahl meiner Kurse"
+            "Anzahl meiner Kurse",
+            "wie viele Kurse habe ich dieses Semester",
+            "welche Kurse habe ich dieses Semester"
           ]
         },
         {
@@ -45,7 +52,10 @@
             "wie viele Stunden habe ich {TimePeriod} gelernt",
             "wie viel Zeit habe ich {TimePeriod} gelernt",
             "meine Lernzeit {TimePeriod}",
-            "Lernzeit {TimePeriod}"
+            "Lernzeit {TimePeriod}",
+            "wie lange habe ich gelernt",
+            "wie viel habe ich gelernt",
+            "wie viele Stunden habe ich gelernt"
           ]
         },
         {
@@ -67,7 +77,9 @@
             "nächste Lernsession",
             "wann lerne ich als nächstes",
             "wann ist meine nächste Session",
-            "was ist meine nächste Lernsession"
+            "was ist meine nächste Lernsession",
+            "was steht als nächstes an",
+            "was steht als nächstes auf dem Plan"
           ]
         },
         {
@@ -102,7 +114,10 @@
             "wie viele ECTS habe ich in {ProgramName}",
             "Fortschritt im Studiengang {ProgramName}",
             "zeig meinen Fortschritt für {ProgramName}",
-            "wie ist mein Fortschritt"
+            "wie ist mein Fortschritt",
+            "wie viele ECTS habe ich",
+            "wie viele Leistungspunkte habe ich",
+            "wie weit bin ich im Studium"
           ]
         },
         {
@@ -161,6 +176,10 @@
             {
               "id": "today",
               "name": { "value": "heute", "synonyms": ["am heutigen Tag", "bisher heute"] }
+            },
+            {
+              "id": "yesterday",
+              "name": { "value": "gestern", "synonyms": [] }
             },
             {
               "id": "this_week",

@@ -45,7 +45,25 @@ var handlers = map[string]handler{
 	"AMAZON.CancelIntent":       (*env).stop,
 	"AMAZON.StopIntent":         (*env).stop,
 	"AMAZON.NavigateHomeIntent": (*env).navigateHome,
+	"AMAZON.YesIntent":          (*env).yes,
+	"AMAZON.NoIntent":           (*env).stop,
 }
+
+// linkFree lists the intents answered without the user's server. The core runs them even
+// without a valid account link (certification: "each intent that does not require
+// authentication works correctly even when accounts aren't linked").
+var linkFree = map[string]bool{
+	"AMAZON.HelpIntent":         true,
+	"AMAZON.FallbackIntent":     true,
+	"AMAZON.CancelIntent":       true,
+	"AMAZON.StopIntent":         true,
+	"AMAZON.NavigateHomeIntent": true,
+	"AMAZON.YesIntent":          true,
+	"AMAZON.NoIntent":           true,
+}
+
+// LinkFree implements ports.Skill.
+func (s *Skill) LinkFree(intent string) bool { return linkFree[intent] }
 
 // Handle answers one request. It never returns an error: every server outcome is a
 // SkillResponse with an Outcome.
@@ -63,7 +81,7 @@ func (s *Skill) Handle(ctx context.Context, req ports.SkillRequest, server ports
 		now:    req.Now.In(loc),
 	}
 	if req.Kind == ports.KindLaunch {
-		return e.ask(e.t.Welcome), nil
+		return e.askWith(e.t.Welcome, e.t.AskReprompt), nil
 	}
 	h, ok := handlers[req.Intent]
 	if !ok {

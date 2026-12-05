@@ -109,7 +109,7 @@ var now = time.Date(2026, 8, 30, 12, 0, 0, 0, berlin)
 // naive formats a time the way the server sends it: local, without an offset.
 func naive(t time.Time) string { return t.Format("2006-01-02T15:04:05") }
 
-// intent builds an intent request in Berlin at now.
+// intent builds an intent request of a linked account in Berlin at now.
 func intent(name, locale string, slots map[string]string) ports.SkillRequest {
 	req := ports.SkillRequest{
 		Kind:     ports.KindIntent,
@@ -117,6 +117,7 @@ func intent(name, locale string, slots map[string]string) ports.SkillRequest {
 		Locale:   locale,
 		Location: berlin,
 		Now:      now,
+		Linked:   true,
 	}
 	if slots != nil {
 		req.Slots = map[string]ports.Slot{}

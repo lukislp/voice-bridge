@@ -76,10 +76,17 @@ func TestPluralizeAndDuration(t *testing.T) {
 func TestSentences(t *testing.T) {
 	de, en := For("de-DE"), For("en-GB")
 	tests := []struct{ name, got, want string }{
-		{"de courses 1", de.CoursesCount(1), "Du hast aktuell 1 Kurs in StudyAtrium."},
-		{"de courses 3", de.CoursesCount(3), "Du hast aktuell 3 Kurse in StudyAtrium."},
-		{"en courses 1", en.CoursesCount(1), "You currently have 1 course in StudyAtrium."},
-		{"en courses 3", en.CoursesCount(3), "You currently have 3 courses in StudyAtrium."},
+		{"de semester 1", de.CoursesInSemester(3, 1), "Im 3. Semester hast du 1 Kurs."},
+		{"de semester 6", de.CoursesInSemester(3, 6), "Im 3. Semester hast du 6 Kurse."},
+		{"en semester 1", en.CoursesInSemester(1, 1), "You have 1 course in semester 1."},
+		{"en semester 6", en.CoursesInSemester(3, 6), "You have 6 courses in semester 3."},
+		{"de modules", de.ProgramModules(30), "Dein Studiengang hat 30 Module."},
+		{"de module", de.ProgramModules(1), "Dein Studiengang hat 1 Modul."},
+		{"en modules", en.ProgramModules(30), "Your study program has 30 modules."},
+		{"de study time past", de.StudyTimePast("gestern", "2 Stunden"), "Du hast gestern 2 Stunden gelernt."},
+		{"de study time none past", de.StudyTimeNonePast("gestern"), "Du hast gestern nicht gelernt."},
+		{"en study time past", en.StudyTimePast("yesterday", "2 hours"), "You studied 2 hours yesterday."},
+		{"en study time none past", en.StudyTimeNonePast("last month"), "You didn't study last month."},
 		{"de study time", de.StudyTime("heute", "45 Minuten"), "Du hast heute 45 Minuten gelernt."},
 		{"de study time none", de.StudyTimeNone("heute"), "Du hast heute noch nicht gelernt."},
 		{"en study time", en.StudyTime("last week", "2 hours"), "You've studied 2 hours last week."},
@@ -199,7 +206,9 @@ func TestPeriods(t *testing.T) {
 		{"de past month", de.PeriodID("vergangenen Monat"), PeriodLastMonth},
 		{"de this month", de.PeriodID("diesen monat"), PeriodThisMonth},
 		{"de today", de.PeriodID("heute"), PeriodToday},
-		{"de nothing", de.PeriodID("gestern"), ""},
+		{"de yesterday", de.PeriodID("gestern"), PeriodYesterday},
+		{"de day before yesterday is not yesterday", de.PeriodID("vorgestern"), ""},
+		{"de nothing", de.PeriodID("morgen"), ""},
 		{"de empty", de.PeriodID(""), ""},
 		{"en last week", en.PeriodID("last week"), PeriodLastWeek},
 		{"en previous week", en.PeriodID("in the previous week"), PeriodLastWeek},
@@ -208,6 +217,9 @@ func TestPeriods(t *testing.T) {
 		{"en last month", en.PeriodID("last month"), PeriodLastMonth},
 		{"en today", en.PeriodID("Today"), PeriodToday},
 		{"en nothing", en.PeriodID("tomorrow"), ""},
+		{"en yesterday", en.PeriodID("Yesterday"), PeriodYesterday},
+		{"en day before yesterday is not yesterday", en.PeriodID("the day before yesterday"), ""},
+		{"en label yesterday", en.PeriodLabel(PeriodYesterday), "yesterday"},
 		{"de label today", de.PeriodLabel(PeriodToday), "heute"},
 		{"de label last week", de.PeriodLabel(PeriodLastWeek), "letzte Woche"},
 		{"de label this week", de.PeriodLabel(PeriodThisWeek), "diese Woche"},
@@ -243,7 +255,9 @@ func TestEveryTextIsSet(t *testing.T) {
 			"GoalsNone": tx.GoalsNone, "ProgramsNone": tx.ProgramsNone,
 			"SearchNotesAsk": tx.SearchNotesAsk, "NotesNone": tx.NotesNone, "CreateNoteAsk": tx.CreateNoteAsk,
 			"NoteSaved": tx.NoteSaved, "Help": tx.Help, "Fallback": tx.Fallback, "NavigateHome": tx.NavigateHome,
-			"Goodbye": tx.Goodbye,
+			"Goodbye": tx.Goodbye, "AskReprompt": tx.AskReprompt, "HelpReprompt": tx.HelpReprompt,
+			"HelpUnlinked": tx.HelpUnlinked, "StudyTimeUnknownPeriod": tx.StudyTimeUnknownPeriod,
+			"CoursesNoSemester": tx.CoursesNoSemester,
 		}
 		for name, v := range fixed {
 			if v == "" {

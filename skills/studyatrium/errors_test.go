@@ -15,9 +15,9 @@ var everyServerIntent = []struct {
 	slots  map[string]string
 	path   string
 }{
-	{"CoursesIntent", nil, "/api/courses"},
+	{"CoursesIntent", nil, "/api/metrics/summary"},
 	{"TimerStatusIntent", nil, "/api/timerstate"},
-	{"StudyTimeIntent", map[string]string{"TimePeriod": "today"}, "/api/sessions/history"},
+	{"StudyTimeIntent", nil, "/api/metrics/summary"},
 	{"RecentSessionsIntent", nil, "/api/sessions/history"},
 	{"NextSessionIntent", nil, "/api/sessions"},
 	{"CourseGoalsIntent", nil, "/api/coursegoals"},
@@ -94,7 +94,7 @@ func TestEveryServerIntentIsCovered(t *testing.T) {
 	}
 	static := map[string]bool{
 		"TestIntent": true, "AMAZON.HelpIntent": true, "AMAZON.FallbackIntent": true, "AMAZON.CancelIntent": true,
-		"AMAZON.StopIntent": true, "AMAZON.NavigateHomeIntent": true,
+		"AMAZON.StopIntent": true, "AMAZON.NavigateHomeIntent": true, "AMAZON.YesIntent": true, "AMAZON.NoIntent": true,
 	}
 	for name := range handlers {
 		if !covered[name] && !static[name] {

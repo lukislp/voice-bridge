@@ -42,7 +42,18 @@ func (e *env) answer(speech string) ports.SkillResponse {
 
 // ask speaks a question and repeats it as the reprompt; the session stays open.
 func (e *env) ask(speech string) ports.SkillResponse {
-	return ports.SkillResponse{Speech: speech, Reprompt: speech}
+	return e.askWith(speech, speech)
+}
+
+// askWith speaks a question with a shorter reprompt of its own; the session stays open.
+func (e *env) askWith(speech, reprompt string) ports.SkillResponse {
+	return ports.SkillResponse{Speech: speech, Reprompt: reprompt}
+}
+
+// unlinkedHelp answers a request without an account link that wants to know what the skill
+// does: what it is for, and that it needs the link (the core adds the linking card).
+func (e *env) unlinkedHelp() ports.SkillResponse {
+	return ports.SkillResponse{Speech: e.t.HelpUnlinked, EndSession: true, Outcome: ports.OutcomeLinkRequired}
 }
 
 // failed turns a server failure into the skill's answer: a 401 asks to link again and ends

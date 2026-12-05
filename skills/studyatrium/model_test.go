@@ -247,8 +247,43 @@ var slotsOfIntents = map[string][]string{
 	"CreateNoteIntent":      {"NoteContent"},
 }
 
+// requiredBuiltIns are the built-in intents every model has. Yes and No answer the follow-up
+// question every answer ends with ("Anything else?").
 var requiredBuiltIns = []string{
 	"AMAZON.CancelIntent", "AMAZON.HelpIntent", "AMAZON.StopIntent", "AMAZON.FallbackIntent", "AMAZON.NavigateHomeIntent",
+	"AMAZON.YesIntent", "AMAZON.NoIntent",
+}
+
+// closingPhrases are answers to "Anything else?" that are neither yes nor no; they must end the
+// session, so they are samples of AMAZON.StopIntent.
+var closingPhrases = map[string][]string{
+	"de": {"danke", "das wars", "nichts mehr"},
+	"en": {"thanks", "thank you", "nothing", "no thanks"},
+}
+
+func TestTheFollowupQuestionHasItsAnswers(t *testing.T) {
+	for _, locale := range modelLocales {
+		lm := loadModel(t, locale).InteractionModel.LanguageModel
+		var stop []string
+		for _, in := range lm.Intents {
+			if in.Name == "AMAZON.StopIntent" {
+				stop = in.Samples
+			}
+		}
+		for _, phrase := range closingPhrases[locale[:2]] {
+			if !slices.ContainsFunc(stop, func(s string) bool { return strings.EqualFold(s, phrase) }) {
+				t.Errorf("%s: %q is no sample of AMAZON.StopIntent", locale, phrase)
+			}
+		}
+		// The handlers: no ends the session like stop, yes asks again.
+		tx := texts.For(locale)
+		if no := run(t, intent("AMAZON.NoIntent", locale, nil), newServer(nil)); !no.EndSession || no.Speech != tx.Goodbye {
+			t.Errorf("%s: no = %+v", locale, no)
+		}
+		if yes := run(t, intent("AMAZON.YesIntent", locale, nil), newServer(nil)); yes.EndSession || yes.Reprompt == "" {
+			t.Errorf("%s: yes = %+v", locale, yes)
+		}
+	}
 }
 
 func TestInteractionModelsMatchTheHandlers(t *testing.T) {

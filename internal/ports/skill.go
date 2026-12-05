@@ -48,6 +48,10 @@ type SkillRequest struct {
 	Now time.Time
 	// NewSession reports whether the request opens a session.
 	NewSession bool
+	// Linked reports whether the request carries a valid account link. A request without one
+	// reaches the skill only for an intent the skill declared link-free (Skill.LinkFree), with
+	// a ServerClient that refuses every call and the profile's default time zone.
+	Linked bool
 }
 
 // SlotValue returns the spoken value of a slot, or "".
@@ -124,4 +128,8 @@ type Skill interface {
 	Handle(ctx context.Context, req SkillRequest, server ServerClient) (SkillResponse, error)
 	// Notice returns the text of a notice in a locale (one of the profile's supported ones).
 	Notice(locale string, n Notice) string
+	// LinkFree reports whether the skill answers an intent without the user's server (help,
+	// stop, cancel and the like). The core then runs it even when the request has no valid
+	// account link, as the assistant requires for intents that need no authentication.
+	LinkFree(intent string) bool
 }
