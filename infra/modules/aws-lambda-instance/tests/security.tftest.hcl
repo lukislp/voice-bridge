@@ -269,6 +269,23 @@ run "every_execution_role_carries_the_permissions_boundary" {
   }
 }
 
+run "execution_roles_are_assumable_by_the_lambda_service_of_this_account_only" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for r in aws_iam_role.exec : (
+        length(jsondecode(r.assume_role_policy).Statement) == 1
+        && jsondecode(r.assume_role_policy).Statement[0].Effect == "Allow"
+        && jsondecode(r.assume_role_policy).Statement[0].Action == "sts:AssumeRole"
+        && jsondecode(r.assume_role_policy).Statement[0].Principal == { Service = "lambda.amazonaws.com" }
+        && jsondecode(r.assume_role_policy).Statement[0].Condition == { StringEquals = { "aws:SourceAccount" = "123456789012" } }
+      )
+    ])
+    error_message = "An execution role must trust only the Lambda service, from this account, in one statement."
+  }
+}
+
 run "reserved_concurrency_is_optional_and_separate_per_function" {
   command = plan
 

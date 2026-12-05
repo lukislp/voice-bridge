@@ -73,6 +73,18 @@ The maintainer aims to answer new issues and pull requests within 14 days.
 - **Everything:** `.editorconfig` (UTF-8, LF, final newline), English, comments that explain why
   rather than what.
 
+## Pinned versions Dependabot does not update
+
+Dependabot cannot read these, so a person bumps them (check the tools' release pages now and then):
+
+- `TOFU_VERSION`, `TFLINT_VERSION`, `TRIVY_VERSION` in `.github/workflows/infra.yml`
+- `GOLANGCI_LINT_VERSION`, `GOVULNCHECK_VERSION`, `ACTIONLINT_VERSION` in `.github/workflows/ci.yml`
+- `web_adapter_layer_version` in `infra/modules/aws-lambda-instance/variables.tf` (the Lambda Web Adapter layer)
+- the `go` line in `go.mod`
+
+The `hashicorp/aws` provider and `wrangler` are never auto-merged (`.github/lktec-bot.yml`): they run with
+credentials later, so a person reviews each update.
+
 ## Developer Certificate of Origin
 
 By contributing you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/):

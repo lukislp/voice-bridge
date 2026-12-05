@@ -121,7 +121,7 @@ languages are `de` and `en`; the source of truth is `language` in `internal/adap
 
 Alexa sends the client secret of the skill in the HTTP `Authorization: Basic` header of `POST /oauth/token`
 (ADR 0001 section 6.7 and 10.1, `alexa.client_auth = basic`). The function URL needs the same header for the
-SigV4 signature. The ADR and the infra change name no header for this, so this change proposes one:
+SigV4 signature. The ADR (section 12) names this header:
 
 - The Worker moves the client's value (only the `Basic <base64>` form, at most 2048 characters) into
   `X-VB-Client-Authorization` and signs the call with the real `Authorization` header. A client's own
@@ -179,8 +179,8 @@ Rotating `RATE_LIMIT_KEY_SECRET` only resets the counters.
 | `link_origin` | The function URL origin, `https://<id>.lambda-url.eu-west-1.on.aws` (OpenTofu output `link_function_url`, without the trailing slash). Any other host is refused, so a signature never goes elsewhere. |
 | `upstream_timeout_ms` | Optional, 1000 to 25000, default 10000. The token route is additionally capped at 4300. The link function's own timeout is 10 s and it answers its pages within 8.5 s (`timeouts.link_budget_ms` in the profile), so keep this at 10000 or more: the Worker must not give up before the function has answered. |
 
-The rate limit counts are in `ratelimits` and must match `LIMIT_POLICY` (see Rate limits above). `limit_periods`
-is gone from `APP_CONFIG`: the windows now come from `LIMIT_POLICY`; a leftover `limit_periods` is ignored.
+The rate limit counts are in `ratelimits` and must match `LIMIT_POLICY` (see Rate limits above). The windows come from
+`LIMIT_POLICY`, not from `APP_CONFIG`; a leftover `limit_periods` is ignored.
 
 ## `/healthz` and the credential fingerprint
 

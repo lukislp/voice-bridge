@@ -33,7 +33,7 @@ export interface Route {
 }
 
 /**
- * Body caps (my proposal, not in the ADR):
+ * Body caps (set here; the ADR names none):
  * - authorize form: 8 KiB. Hidden Alexa fields, a bounded `state`, a typed address.
  * - token form: 4 KiB. Code or refresh token, redirect URI, PKCE verifier (43 to 128 characters).
  */

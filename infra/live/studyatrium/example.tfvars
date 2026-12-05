@@ -12,8 +12,9 @@ link_host = "voice.example.invalid"
 # The skill id the Alexa developer console shows. Public, not a secret. A placeholder.
 skill_id = "amzn1.ask.skill.00000000-0000-0000-0000-000000000000"
 
-# The zip is built elsewhere. For the first deploy a stub is enough
-# (docs/ops/aws-setup.md, section "Deploy the infrastructure").
+# The Deploy infra workflow builds the zip (package_source build, the default) and sets these two values itself.
+# This file only needs values that pass validation for a local plan (docs/ops/aws-setup.md, section "Deploy the
+# infrastructure").
 package_path = "build/voice-bridge.zip"
 package_hash = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 

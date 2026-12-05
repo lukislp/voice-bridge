@@ -37,7 +37,7 @@ profile) are variables.
 - Two functions per instance (`skill`, `link`) from one zip; only `link` has a function URL.
 - Two alarms per app (`Errors` on each function), not eight.
 
-## Key types per function (contract with the key source of phase 1)
+## Key types per function (contract with the key source)
 
 Parameters live at `/<name_prefix>/<app_id>/<key-type>/<kid>`. Each function's role may read, and decrypt through
 SSM, only the types listed for it, and is told them in `VB_KEY_TYPES` (names only):
@@ -48,13 +48,13 @@ SSM, only the types listed for it, and is told them in `VB_KEY_TYPES` (names onl
 | `token` | yes | yes |
 | `client-secret` | no | yes |
 
-## Environment variables of a function (proposal for the Go side)
+## Environment variables of a function
 
 `VB_ADDR`, `VB_LINK_HOST`, `VB_PROFILE_PATH`, `VB_KEY_SOURCE` (`ssm`), `VB_KEY_SSM_PATH`, `VB_FUNCTION` (`skill` or
 `link`) and `VB_KEY_TYPES`, plus the Lambda Web Adapter's own `AWS_LAMBDA_EXEC_WRAPPER`, `AWS_LWA_PORT`,
 `AWS_LWA_READINESS_CHECK_PATH` and, on the skill function only, `AWS_LWA_PASS_THROUGH_PATH=/events`, the path to
-which the adapter forwards the Alexa event. These names are this PR's proposal; phase 1 either adopts them or
-changes them together with `modules/aws-lambda-instance` and its test.
+which the adapter forwards the Alexa event. The instance binary reads these names; change one together with
+`modules/aws-lambda-instance` and its test.
 
 ## Adding a second app
 

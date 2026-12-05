@@ -38,8 +38,7 @@ locals {
   # The port the Lambda Web Adapter forwards to and the address the binary listens on are one value.
   listen_port = "8080"
 
-  # Every VB_* name is read by the instance binary (proposal, to be agreed with the Go code of phase 1;
-  # docs/ops/aws-setup.md lists them); AWS_* names are the adapter's. Zip package setup per
+  # Every VB_* name is read by the instance binary (infra/README.md lists them); AWS_* names are the adapter's. Zip package setup per
   # https://github.com/awslabs/aws-lambda-web-adapter: attach the layer, set AWS_LAMBDA_EXEC_WRAPPER to
   # /opt/bootstrap and the handler to the start-up executable.
   environment = {

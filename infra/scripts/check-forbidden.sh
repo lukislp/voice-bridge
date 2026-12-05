@@ -14,8 +14,8 @@
 #    line, or a wildcard region in a regional ARN);
 #  - a budget or an OIDC provider resource (both belong to the sibling project);
 #  - an app name in a module or in the bootstrap;
-#  - a 12-digit AWS account id in any tracked file, other than an obvious placeholder (the account id is a
-#    repository variable, never part of the public repository).
+#  - a 12-digit AWS account id in any tracked file, other than an obvious placeholder (the account id is the
+#    repository secret AWS_ACCOUNT_ID; kept out of the files for tidiness, not as a secret).
 # Usage: infra/scripts/check-forbidden.sh [infra-dir]
 set -euo pipefail
 
