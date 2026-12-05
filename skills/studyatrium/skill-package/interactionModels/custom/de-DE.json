@@ -131,6 +131,8 @@
           ],
           "samples": [
             "suche Notizen zu {SearchQuery}",
+            "durchsuche meine Notizen nach {SearchQuery}",
+            "suche meine Notizen nach {SearchQuery}",
             "suche in meinen Notizen nach {SearchQuery}",
             "finde Notizen über {SearchQuery}",
             "habe ich Notizen zu {SearchQuery}",

@@ -133,6 +133,9 @@
           ],
           "samples": [
             "search notes for {SearchQuery}",
+            "search my notes for {SearchQuery}",
+            "search my notes on {SearchQuery}",
+            "find my notes about {SearchQuery}",
             "search my notes about {SearchQuery}",
             "find notes about {SearchQuery}",
             "look for notes on {SearchQuery}",
