@@ -23,6 +23,8 @@ var german = func() Texts {
 		ExpiredLink: "Deine Verknüpfung ist abgelaufen. Bitte verbinde dein StudyAtrium-Konto " +
 			"in der Alexa-App erneut.",
 		Unreachable: "StudyAtrium konnte gerade nicht erreicht werden. Versuch es später noch mal.",
+		TooMuchData: "Dein StudyAtrium-Server hat geantwortet, aber mit mehr Daten, als ich vorlesen kann. " +
+			"Ein Update von StudyAtrium auf die neueste Version sollte das beheben.",
 		Forbidden: "Dem Skill fehlt eine Berechtigung auf deinem Server. " +
 			"Bitte prüfe die Berechtigungen des Skills in deinem StudyAtrium.",
 		Unavailable:        "Study Atrium ist gerade nicht verfügbar. Bitte versuch es später noch mal.",

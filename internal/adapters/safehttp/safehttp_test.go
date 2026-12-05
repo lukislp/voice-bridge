@@ -234,12 +234,30 @@ func TestStatusesAreReplies(t *testing.T) {
 
 func TestResponseCap(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, strings.Repeat("x", 4097)) })
-	if _, err := f.client.Call(context.Background(), get(t, "/big")); !errors.Is(err, ports.ErrServerUnreachable) {
+	// Over the cap is its own error, still an ErrServerUnreachable for callers that do not care.
+	if _, err := f.client.Call(context.Background(), get(t, "/big")); !errors.Is(err, ports.ErrReplyTooLarge) ||
+		!errors.Is(err, ports.ErrServerUnreachable) {
 		t.Errorf("err = %v", err)
 	}
 	f = newFixture(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, strings.Repeat("x", 4096)) })
 	if reply, err := f.client.Call(context.Background(), get(t, "/exact")); err != nil || len(reply.Body) != 4096 {
 		t.Errorf("exactly the cap: %d, %v", len(reply.Body), err)
+	}
+}
+
+func TestReplyHeadersArePassedOn(t *testing.T) {
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Total-Count", "42")
+		w.Header().Add("X-Twice", "first")
+		w.Header().Add("X-Twice", "second")
+		_, _ = io.WriteString(w, "[]")
+	})
+	reply, err := f.client.Call(context.Background(), get(t, "/api/notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply.HeaderValue("x-total-count") != "42" || reply.HeaderValue("X-Twice") != "first" || reply.HeaderValue("X-None") != "" {
+		t.Errorf("headers %v", reply.Header)
 	}
 }
 

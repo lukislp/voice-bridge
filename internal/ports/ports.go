@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/lukislp/voice-bridge/internal/core"
@@ -100,6 +101,10 @@ var (
 	// (core.CheckAddr). It wraps ErrServerUnreachable, so a caller that does not care about
 	// the difference can test for that.
 	ErrAddressRefused = errors.Join(ErrServerUnreachable, errors.New("ports: server address is not public"))
+	// ErrReplyTooLarge means the server answered, but with more than MaxResponseBytes. It
+	// wraps ErrServerUnreachable like ErrAddressRefused; a skill can tell the user that the
+	// server is there but sent more than the bridge reads, instead of "not reachable".
+	ErrReplyTooLarge = errors.Join(ErrServerUnreachable, errors.New("ports: server reply over the size limit"))
 )
 
 // ServerCall is one call to a user's server.
@@ -117,17 +122,33 @@ type ServerCall struct {
 	APIKey       string
 	// Body is a JSON body for POST, or nil.
 	Body []byte
-	// MaxResponseBytes caps the answer; a larger answer is ErrServerUnreachable.
+	// MaxResponseBytes caps the answer; a larger answer is ErrReplyTooLarge.
 	MaxResponseBytes int64
 	// Timeout bounds the call.
 	Timeout time.Duration
 }
 
-// ServerReply is the answer of a user's server: its status and body. Every status is a reply;
-// only the absence of a usable answer is an error.
+// ServerReply is the answer of a user's server: its status, headers and body. Every status is
+// a reply; only the absence of a usable answer is an error.
 type ServerReply struct {
 	Status int
+	// Header holds the reply's headers, the first value of each; read it with HeaderValue.
+	Header map[string]string
 	Body   []byte
+}
+
+// HeaderValue returns the value of a reply header, matching its name case-insensitively as
+// HTTP does, or "" when the reply has no such header.
+func (r ServerReply) HeaderValue(name string) string {
+	if v, ok := r.Header[name]; ok {
+		return v
+	}
+	for k, v := range r.Header {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
 }
 
 // Upstream calls users' servers. An implementation dials only public addresses, checks them

@@ -184,8 +184,22 @@ func (c *Client) Call(ctx context.Context, call ports.ServerCall) (ports.ServerR
 		return ports.ServerReply{}, ports.ErrServerUnreachable
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, call.MaxResponseBytes+1))
-	if err != nil || int64(len(data)) > call.MaxResponseBytes {
+	if err != nil {
 		return ports.ServerReply{}, ports.ErrServerUnreachable
 	}
-	return ports.ServerReply{Status: resp.StatusCode, Body: data}, nil
+	if int64(len(data)) > call.MaxResponseBytes {
+		return ports.ServerReply{}, ports.ErrReplyTooLarge
+	}
+	return ports.ServerReply{Status: resp.StatusCode, Header: firstValues(resp.Header), Body: data}, nil
+}
+
+// firstValues flattens response headers to their first value, under the canonical names.
+func firstValues(h http.Header) map[string]string {
+	out := make(map[string]string, len(h))
+	for k, v := range h {
+		if len(v) > 0 {
+			out[k] = v[0]
+		}
+	}
+	return out
 }

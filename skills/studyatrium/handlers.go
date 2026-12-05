@@ -133,10 +133,16 @@ func recentCourseNames(sessions []object) []string {
 	return names
 }
 
+// nextSession answers when the next study session starts. It asks /api/sessions, not the
+// history endpoint (that one only looks backward from now and can never contain a scheduled
+// session), for the first session from the next full second on: a session starts on a whole
+// second, so that is exactly the sessions that start after now. A server before StudyAtrium's
+// list limits ignores from= and limit= and sends every session; the loop below finds the next
+// one in either answer, and a list too long for the bridge is errTooLarge, not "unreachable".
 func (e *env) nextSession() ports.SkillResponse {
-	// /api/sessions, not the history endpoint: that one only looks backward from now and can
-	// never contain a scheduled session.
-	sessions, err := getObjects(e, "/api/sessions", nil)
+	from := e.now.Truncate(time.Second).Add(time.Second)
+	query := url.Values{"from": {from.Format(naiveLayout)}, "limit": {"1"}}
+	sessions, err := getObjects(e, "/api/sessions", query)
 	if err != nil {
 		return e.failed(err)
 	}
@@ -267,34 +273,47 @@ func programParam(v any) (string, bool) {
 	return strconv.Itoa(id), true
 }
 
+// maxSearchTitles is how many note titles the search answer reads out.
+const maxSearchTitles = 5
+
+// searchNotes answers how many notes match and reads the titles of the best ones. It asks for
+// those titles only (limit=, content=false) and the number of hits (X-Total-Count); a server
+// before StudyAtrium's list limits sends every hit in full, which getPage counts.
 func (e *env) searchNotes() ports.SkillResponse {
 	query := e.req.SlotValue("SearchQuery")
 	if strings.TrimSpace(query) == "" {
 		return e.ask(e.t.SearchNotesAsk)
 	}
-	notes, err := getObjects(e, "/api/notes/search", url.Values{"q": {query}})
+	params := url.Values{"q": {query}, "limit": {strconv.Itoa(maxSearchTitles)}, "content": {"false"}}
+	notes, total, err := getPage(e, "/api/notes/search", params)
 	if err != nil {
 		return e.failed(err)
 	}
-	if len(notes) == 0 {
+	if total == 0 {
 		return e.answer(e.t.SearchNotesNone(query))
 	}
-	titles := make([]string, 0, 5)
-	for _, n := range notes[:min(5, len(notes))] {
+	if len(notes) == 0 {
+		return e.failed(errUnavailable) // hits counted but none sent: nothing true to read out
+	}
+	titles := make([]string, 0, maxSearchTitles)
+	for _, n := range notes[:min(maxSearchTitles, len(notes))] {
 		titles = append(titles, textOr(n, "title", "-"))
 	}
-	return e.answer(e.t.SearchNotesFound(len(notes), query, strings.Join(titles, ", ")))
+	return e.answer(e.t.SearchNotesFound(total, query, strings.Join(titles, ", ")))
 }
 
+// notesOverview answers how many notes there are. limit=0 asks for the count alone
+// (X-Total-Count and an empty list); a server before StudyAtrium's list limits sends every note,
+// which getPage counts.
 func (e *env) notesOverview() ports.SkillResponse {
-	notes, err := getObjects(e, "/api/notes", nil)
+	_, total, err := getPage(e, "/api/notes", url.Values{"limit": {"0"}})
 	if err != nil {
 		return e.failed(err)
 	}
-	if len(notes) == 0 {
+	if total == 0 {
 		return e.answer(e.t.NotesNone)
 	}
-	return e.answer(e.t.NotesOverview(len(notes)))
+	return e.answer(e.t.NotesOverview(total))
 }
 
 // createNote is the skill's only write.

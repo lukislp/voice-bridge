@@ -249,7 +249,7 @@ func TestEveryTextIsSet(t *testing.T) {
 		fixed := map[string]string{
 			"FollowupReprompt": tx.FollowupReprompt, "Welcome": tx.Welcome, "TestOK": tx.TestOK,
 			"NotLinked": tx.NotLinked, "ExpiredLink": tx.ExpiredLink, "Unreachable": tx.Unreachable,
-			"Forbidden": tx.Forbidden, "Unavailable": tx.Unavailable, "CoursesNone": tx.CoursesNone,
+			"TooMuchData": tx.TooMuchData, "Forbidden": tx.Forbidden, "Unavailable": tx.Unavailable, "CoursesNone": tx.CoursesNone,
 			"TimerNotRunning": tx.TimerNotRunning, "TimerBreak": tx.TimerBreak, "TimerRunning": tx.TimerRunning,
 			"RecentSessionsNone": tx.RecentSessionsNone, "NextSessionNone": tx.NextSessionNone,
 			"GoalsNone": tx.GoalsNone, "ProgramsNone": tx.ProgramsNone,

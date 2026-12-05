@@ -20,6 +20,8 @@ var english = func() Texts {
 		ExpiredLink: "Your account link has expired. " +
 			"Please link your StudyAtrium account again in the Alexa app.",
 		Unreachable: "StudyAtrium couldn't be reached right now. Please try again later.",
+		TooMuchData: "Your StudyAtrium server answered, but with more data than I can read out. " +
+			"Updating StudyAtrium to the latest version should fix this.",
 		Forbidden: "The skill is missing a permission on your server. " +
 			"Please check the skill's permissions in your StudyAtrium.",
 		Unavailable:        "Study Atrium isn't available right now. Please try again later.",

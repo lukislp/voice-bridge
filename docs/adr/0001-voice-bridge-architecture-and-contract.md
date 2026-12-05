@@ -365,7 +365,8 @@ benchmarking ranges, 0.0.0.0/8, 240.0.0.0/4, and IPv4 addresses embedded in IPv4
 at connect time inside its `DialContext`, which defeats DNS rebinding between check and use. TLS 1.2
 or newer against the system roots with SNI set to the host; no proxy from the environment; redirects
 are never followed (a `3xx` is a failure); responses are capped (4 KiB for the probes, 256 KiB for
-API calls); every call has a timeout. The same client is used on every skill request: the origin in
+API calls; a longer answer is its own failure, `ports.ErrReplyTooLarge`, so a skill can say what
+happened); every call has a timeout. The same client is used on every skill request: the origin in
 a token was valid at link time, but DNS can change, so the address rules run on every connection.
 
 **Abuse.** The Worker limits `POST /oauth/authorize` and `/oauth/token` per client IP (a keyed hash,
@@ -419,14 +420,21 @@ All calls carry the header `X-Api-Key` and go to the origin inside the access to
 | `TimerStatusIntent` | - | `GET /api/timerstate` (read only) |
 | `StudyTimeIntent` | `TimePeriod` (today, yesterday, this week, last week, this month, last month) | `GET /api/metrics/summary` (with `now=` for yesterday and last month); on a server without `hours.today` also `GET /api/sessions/history` and `GET /api/courses` (contract link.v1, section 7) |
 | `RecentSessionsIntent` | - | `GET /api/sessions/history?days=7` |
-| `NextSessionIntent` | - | `GET /api/sessions` |
+| `NextSessionIntent` | - | `GET /api/sessions?from=<now, rounded up to the next second>&limit=1` |
 | `CourseGoalsIntent` | - | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | - | `GET /api/studyprograms` |
 | `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
-| `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>` |
-| `NotesOverviewIntent` | - | `GET /api/notes` |
+| `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>&limit=5&content=false` |
+| `NotesOverviewIntent` | - | `GET /api/notes?limit=0` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
 | `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `AMAZON.YesIntent`, `AMAZON.NoIntent`, `SessionEndedRequest` | - | none (they also work without a link) |
+
+The note and session lists have no size bound on the server, and an answer over the 256 KiB cap
+(section 7) is not read. So the three list calls use StudyAtrium's opt-in list limits (`limit`,
+`content=false`, `from`, the count in the `X-Total-Count` header; contract link.v1, section 7),
+which need no scope of their own. A server without them sends the whole list as before and the
+skill counts it; when that list is over the cap, the skill says the server sent more than it reads
+and that an update fixes it, instead of "not reachable".
 
 The behaviour of each intent is ported from `studylife-alexa/src/studylife_alexa/handlers.py`
 (period windows, ECTS arithmetic, fuzzy program match, session filters), with its tests. As today,

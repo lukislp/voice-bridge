@@ -67,6 +67,9 @@ type Texts struct {
 	ExpiredLink string
 	// Unreachable is spoken when the server failed or could not be reached.
 	Unreachable string
+	// TooMuchData is spoken when the server answered with more data than the bridge reads (an
+	// older server that ignores the skill's list limits, with a large account).
+	TooMuchData string
 	// Forbidden is spoken when the server refused a scope (403).
 	Forbidden string
 	// Unavailable is spoken when the bridge itself cannot serve the request.
