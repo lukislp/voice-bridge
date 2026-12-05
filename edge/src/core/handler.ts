@@ -1,5 +1,5 @@
 import { declaredLengthExceeds, readCapped } from "./body.js";
-import { buildUpstreamHeaders, passedSetCookies, pickResponseHeaders } from "./headers.js";
+import { buildUpstreamHeaders, passedSetCookies, pickResponseHeaders, STRICT_TRANSPORT_SECURITY } from "./headers.js";
 import { ipLimitKey, LIMIT_POLICY } from "./limits.js";
 import type { Deps, RateLimiter, UpstreamResult } from "./ports.js";
 import { rateLimited, refuse, toResponse } from "./results.js";
@@ -13,17 +13,11 @@ import type { AppConfig } from "./types.js";
 const NO_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
 /**
- * Statuses that can also come from the platform in front of the function (a crash, a gateway timeout).
- * Without the origin marker below they mean the function could not run the request: the Worker
- * answers 503 itself.
- */
-const FUNCTION_FAILURE_STATUSES = new Set([502, 503, 504]);
-
-/**
  * The link function sets this on every answer it writes itself (`secureHeaders` in the Go HTTP
- * adapter). The platform cannot add it to its own error answers, so it tells a deliberate page
- * (the address page with its error hint, the callback error page, "assistants are turned off") from a
- * platform failure that merely reuses the same status. It is a signal only and is never forwarded.
+ * adapter), whatever the status. The platform cannot add it to its own answers, so it tells a
+ * deliberate page (the address page with its error hint, the callback error page, "assistants are
+ * turned off") from anything the platform or a stand-in produced. An answer without it is never
+ * passed on: the Worker answers 503 itself. It is a signal only and is never forwarded.
  */
 const FUNCTION_ORIGIN_HEADER = "x-vb-origin";
 const FUNCTION_ORIGIN_VALUE = "link";
@@ -49,16 +43,17 @@ function timeoutFor(route: Route, config: AppConfig): number {
   return route.timeoutCapMs === null ? config.upstreamTimeoutMs : Math.min(route.timeoutCapMs, config.upstreamTimeoutMs);
 }
 
+/** Whether an upstream answer is the link function's own: marked by it and not a platform error. */
+function isFunctionOwn(headers: Headers): boolean {
+  return headers.get(FUNCTION_ORIGIN_HEADER) === FUNCTION_ORIGIN_VALUE && !headers.has(PLATFORM_ERROR_HEADER);
+}
+
 function functionAnswer(result: Extract<UpstreamResult, { kind: "response" }>, route: Route): Response | null {
-  const answeredByFunction = result.headers.get(FUNCTION_ORIGIN_HEADER) === FUNCTION_ORIGIN_VALUE;
-  if (
-    result.headers.has(PLATFORM_ERROR_HEADER) ||
-    (FUNCTION_FAILURE_STATUSES.has(result.status) && !answeredByFunction) ||
-    result.status < 200
-  ) {
+  if (!isFunctionOwn(result.headers) || result.status < 200) {
     return null;
   }
   const headers = pickResponseHeaders(result.headers);
+  headers.set("strict-transport-security", STRICT_TRANSPORT_SECURITY);
   // Nothing the function says is cached unless it says so itself; only the static assets do.
   if (!headers.has("cache-control") && route.id !== "static") {
     headers.set("cache-control", "no-store");
@@ -104,14 +99,18 @@ export function createHandler(config: AppConfig, deps: Deps): (request: Request)
       result.kind === "response" &&
       result.status >= 200 &&
       result.status < 300 &&
-      !result.headers.has(PLATFORM_ERROR_HEADER);
+      isFunctionOwn(result.headers);
     // `credential` is the public fingerprint of the access key in use, so a key rotation can see which
     // key the Worker signs with. It carries no secret.
     return new Response(
       JSON.stringify({ status: ok ? "ok" : "down", credential, regions: { [config.region]: ok ? "ok" : "unavailable" } }),
       {
         status: ok ? 200 : 503,
-        headers: { "content-type": "application/json", "cache-control": "no-store" },
+        headers: {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          "strict-transport-security": STRICT_TRANSPORT_SECURITY,
+        },
       },
     );
   }

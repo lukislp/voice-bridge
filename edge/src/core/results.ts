@@ -3,6 +3,7 @@
 // carry no request value. On the token route they are JSON, because that caller is Alexa's server:
 // an error object in RFC 6749 section 5.2 form that it can read.
 
+import { STRICT_TRANSPORT_SECURITY } from "./headers.js";
 import type { RouteId } from "./routes.js";
 
 export type RefusalKind =
@@ -86,7 +87,12 @@ export function rateLimited(route: RouteId, retryAfterSeconds: number): Refusal 
 }
 
 export function toResponse(refusal: Refusal): Response {
-  const headers = new Headers({ "cache-control": "no-store", "x-content-type-options": "nosniff", ...refusal.headers });
+  const headers = new Headers({
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "strict-transport-security": STRICT_TRANSPORT_SECURITY,
+    ...refusal.headers,
+  });
   if (refusal.contentType !== null) {
     headers.set("content-type", refusal.contentType);
   }
