@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHandler } from "../src/core/handler.js";
 import { LIMIT_POLICY } from "../src/core/limits.js";
 import type { LimiterName } from "../src/core/routes.js";
-import { BASIC, get, htmlResult, jsonResult, post, rig, testFingerprint, testHasher, FORM } from "./helpers.js";
+import { BASIC, get, htmlResult, jsonResult, post, rig, testFingerprint, testHasher, unmarked, FORM } from "./helpers.js";
 import { createKeyHasher } from "../src/adapters/keyed-hash.js";
 
 describe("per-IP limits per route (ADR 0001 section 7, Abuse)", () => {
@@ -190,8 +190,8 @@ describe("timeouts and function failures", () => {
   it.each([
     ["a refused signature", htmlResult(403, { "x-amzn-errortype": "InvalidSignatureException" })],
     ["a platform throttle", jsonResult(429, { Message: "x" }, { "x-amzn-errortype": "TooManyRequestsException" })],
-    ["a crashed function", jsonResult(502, { message: "Internal server error" })],
-    ["a gateway timeout", htmlResult(504)],
+    ["a crashed function", unmarked(jsonResult(502, { message: "Internal server error" }))],
+    ["a gateway timeout", unmarked(htmlResult(504))],
   ])("hides %s behind the Worker's own 503", async (_name, result) => {
     const r = rig({ script: () => result });
     const response = await r.handle(post("/oauth/token"));

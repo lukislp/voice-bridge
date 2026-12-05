@@ -38,6 +38,14 @@ export const RESPONSE_HEADER_ALLOWLIST: readonly string[] = [
 ];
 
 /**
+ * HSTS for every answer of the Worker, the refusals and the function's pages alike. The function
+ * and its URL are never seen by a browser, and the link pages are the only HTML, so the Worker is the
+ * one place that can set it. No `preload` (a commitment that is hard to take back) and no
+ * `includeSubDomains` (it would bind sibling hosts this Worker knows nothing about).
+ */
+export const STRICT_TRANSPORT_SECURITY = "max-age=31536000";
+
+/**
  * `application/x-www-form-urlencoded`, optionally with `charset=utf-8`, any letter case. Returns the
  * plain type to forward, or null for anything else (a missing type included).
  */

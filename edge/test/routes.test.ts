@@ -124,7 +124,7 @@ describe("routing through the handler", () => {
       script: () => ({
         kind: "response",
         status: 303,
-        headers: new Headers({ location: "https://server.example.org/connect", "set-cookie": "x=1" }),
+        headers: new Headers({ location: "https://server.example.org/connect", "set-cookie": "x=1", "x-vb-origin": "link" }),
         body: new Uint8Array(0),
       }),
     });

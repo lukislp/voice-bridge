@@ -70,7 +70,7 @@ export function htmlResult(status = 200, headers: Record<string, string> = {}): 
   return {
     kind: "response",
     status,
-    headers: new Headers({ "content-type": "text/html; charset=utf-8", "x-amzn-requestid": "must-not-pass", ...headers }),
+    headers: new Headers({ "content-type": "text/html; charset=utf-8", "x-amzn-requestid": "must-not-pass", "x-vb-origin": "link", ...headers }),
     body: new TextEncoder().encode("<p>page</p>"),
   };
 }
@@ -79,10 +79,23 @@ export function jsonResult(status: number, body: unknown, headers: Record<string
   return {
     kind: "response",
     status,
-    headers: new Headers({ "content-type": "application/json", "x-amzn-requestid": "must-not-pass", ...headers }),
+    headers: new Headers({ "content-type": "application/json", "x-amzn-requestid": "must-not-pass", "x-vb-origin": "link", ...headers }),
     body: new TextEncoder().encode(JSON.stringify(body)),
   };
 }
+
+/** The answer as the platform in front of the function would make it: the origin marker is missing. */
+export function unmarked(result: UpstreamResult): UpstreamResult {
+  if (result.kind !== "response") {
+    return result;
+  }
+  const headers = new Headers(result.headers);
+  headers.delete("x-vb-origin");
+  return { ...result, headers };
+}
+
+/** An answer made by the link function: it carries the origin marker. */
+export const FUNCTION_MARKER = { "x-vb-origin": "link" } as const;
 
 export function fakeUpstream(script: Script = () => htmlResult()): FakeUpstream {
   const requests: UpstreamRequest[] = [];
