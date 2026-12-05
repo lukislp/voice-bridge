@@ -3,10 +3,11 @@
 // never a raw address: it is a keyed hash made by the KeyHasher port, whose secret only the Worker
 // holds (ADR 0001 section 10, claim E1).
 
+import { ipCountingUnit } from "./client-address.js";
 import type { KeyHasher } from "./ports.js";
 import type { LimiterName } from "./routes.js";
 
-/** One rate limit: `limit` requests per `periodSeconds` per address (and per Cloudflare location). */
+/** One rate limit: `limit` requests per `periodSeconds` per client (an IPv4 address or an IPv6 /64) and per Cloudflare location. */
 export interface LimitRule {
   /** Name of the Workers Rate Limiting binding that counts it (edge/wrangler.json, `ratelimits`). */
   binding: string;
@@ -32,10 +33,11 @@ export const LIMIT_POLICY: Readonly<Record<LimiterName, LimitRule>> = {
 };
 
 /**
- * Per-IP key: a keyed hash of the limiter name and the address. The limiter name keeps the key
- * spaces apart, so one address has an independent budget per route group. The raw address is never
+ * Per-client key: a keyed hash of the limiter name and the counting unit of the address (an IPv4
+ * address itself, an IPv6 address as its /64, see client-address.ts). The limiter name keeps the key
+ * spaces apart, so one client has an independent budget per route group. The raw address is never
  * handed to a limiter.
  */
 export function ipLimitKey(hasher: KeyHasher, limiter: LimiterName, clientAddress: string | null): Promise<string> {
-  return hasher.hash("ip", [limiter, clientAddress ?? "unknown"]);
+  return hasher.hash("ip", [limiter, clientAddress === null ? "unknown" : ipCountingUnit(clientAddress)]);
 }

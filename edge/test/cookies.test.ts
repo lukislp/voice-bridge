@@ -25,6 +25,7 @@ function withCookies(status: number, cookies: string[]): UpstreamResult {
   for (const cookie of cookies) {
     headers.append("set-cookie", cookie);
   }
+  headers.set("x-vb-origin", "link");
   return { kind: "response", status, headers, body: new Uint8Array(0) };
 }
 
