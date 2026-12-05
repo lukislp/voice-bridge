@@ -44,6 +44,9 @@ type call struct {
 type fakeServer struct {
 	mu      sync.Mutex
 	replies map[string]reply
+	// byQuery, when it has the key "<path>?<encoded query>", answers that exact call instead
+	// of replies (a call with no query has the key "<path>?").
+	byQuery map[string]reply
 	calls   []call
 	onCall  func(ctx context.Context, path string) error
 }
@@ -55,6 +58,9 @@ func (f *fakeServer) do(ctx context.Context, c call) (ports.ServerReply, error) 
 	f.calls = append(f.calls, c)
 	hook := f.onCall
 	r, found := f.replies[c.path]
+	if q, ok := f.byQuery[c.path+"?"+c.query.Encode()]; ok {
+		r, found = q, true
+	}
 	f.mu.Unlock()
 	if hook != nil {
 		if err := hook(ctx, c.path); err != nil {

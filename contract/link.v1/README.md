@@ -266,7 +266,7 @@ exactly these calls:
 | `StudyProgramsIntent` | none | `GET /api/studyprograms` |
 | `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>&limit=5&content=false` |
-| `NotesOverviewIntent` | none | `GET /api/notes?limit=0` |
+| `NotesOverviewIntent` | none | `GET /api/notes?limit=0`; an empty answer without `X-Total-Count`: then `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
 | `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `AMAZON.YesIntent`, `AMAZON.NoIntent`, `SessionEndedRequest` | none | none (they also work without a link) |
 
@@ -284,6 +284,12 @@ them ignores them and sends the whole list: the skill then counts the array and 
 session itself, as before. If that whole list is over 256 KiB, the skill says that the server sent
 more than it reads and that an update of StudyAtrium fixes it, not that the server is unreachable.
 
+An answer without `X-Total-Count` may also come from a new server behind a proxy that dropped the
+header, so the skill never turns a list the limit may have cut into a count: an empty answer to
+`GET /api/notes?limit=0` is followed by one `GET /api/notes` without parameters, which is counted;
+a search answer of exactly five hits is spoken as "at least five". Fewer hits than the limit, more
+than the limit, or a non-empty answer to `limit=0` are a whole list and counted as they are.
+
 The request and response bodies of these endpoints are those of the StudyAtrium server's existing
 API; this contract does not restate them and does not version them. It records only what the skill
 reads, so a server of another app knows what it has to provide. Every answer is JSON in camelCase,
@@ -299,7 +305,7 @@ array or object (a list endpoint answers an array; elements that are not objects
 | `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
 | `GET /api/metrics/summary(?program=)` | `ects.earned`, `ects.total`, `program.name` |
 | `GET /api/metrics/summary(?now=)` | `hours.today` (optional: absent on older servers, then the skill counts the day), `hours.week`, `hours.month`, `weeklyReport.hours` (studied hours of the active program; another missing number is a failure); `currentSemester` (`null`, or `number` and `courseCount`; absent on older servers) |
-| `GET /api/notes/search?q=&limit=&content=`, `GET /api/notes?limit=` | the header `X-Total-Count` (a count of at least the number of elements; anything else is a failure), else the number of elements; `title` of the first five hits of a search |
+| `GET /api/notes/search?q=&limit=&content=`, `GET /api/notes?limit=` | the header `X-Total-Count` (a count of at least the number of elements; anything else is a failure), else the number of elements (see "List limits" for an answer without the header); `title` of the first five hits of a search |
 | `POST /api/notes` | request `{"title": <string>, "content": <string>}`; the body of the answer is not read |
 
 How the bridge reads the answers (ADR 0001, section 9.3):

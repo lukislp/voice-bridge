@@ -35,7 +35,7 @@ func TestSmallReplyQueries(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			server := newServer(map[string]reply{tc.path: ok(`[]`)})
+			server := newServer(map[string]reply{tc.path: okTotal(`[]`, "0")})
 			req := intent(tc.intentName, "en-US", tc.slots)
 			req.Now = tc.now
 			run(t, req, server)
@@ -86,6 +86,95 @@ func TestSmallRepliesUseTheTotal(t *testing.T) {
 			got := run(t, intent(tc.intentName, tc.locale, tc.slots), newServer(map[string]reply{tc.path: tc.reply}))
 			if !strings.HasPrefix(got.Speech, tc.want+" ") || got.Outcome != ports.OutcomeAnswer {
 				t.Errorf("speech = %q (%q), want prefix %q", got.Speech, got.Outcome, tc.want)
+			}
+		})
+	}
+}
+
+func TestNotesOverviewWithoutTheHeader(t *testing.T) {
+	const counting, plain = "/api/notes?limit=0", "/api/notes?"
+	tests := []struct {
+		name      string
+		replies   map[string]reply
+		want      string
+		wantCalls []string
+	}{
+		{
+			// A proxy dropped the header of a new server: the empty list is not the count.
+			name:      "empty list without the header asks again without parameters",
+			replies:   map[string]reply{counting: ok(`[]`), plain: ok(`[{"id":1},{"id":2},{"id":3}]`)},
+			want:      "You have 3 notes in total in StudyAtrium.",
+			wantCalls: []string{counting, plain},
+		},
+		{
+			name:      "the second answer can be truly empty",
+			replies:   map[string]reply{counting: ok(`[]`), plain: ok(`[]`)},
+			want:      "You don't have any notes in StudyAtrium right now.",
+			wantCalls: []string{counting, plain},
+		},
+		{
+			name:      "the second answer over the size limit is said honestly",
+			replies:   map[string]reply{counting: ok(`[]`), plain: tooLarge},
+			want:      "Your StudyAtrium server answered, but with more data than I can read out.",
+			wantCalls: []string{counting, plain},
+		},
+		{
+			// Only an old server that ignored limit=0 sends notes here: its list is the count.
+			name:      "a non-empty list without the header is an old server's whole list",
+			replies:   map[string]reply{counting: ok(`[{"id":1},{"id":2}]`)},
+			want:      "You have 2 notes in total in StudyAtrium.",
+			wantCalls: []string{counting},
+		},
+		{
+			name:      "a header of 0 is believed without a second call",
+			replies:   map[string]reply{counting: okTotal(`[]`, "0")},
+			want:      "You don't have any notes in StudyAtrium right now.",
+			wantCalls: []string{counting},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := &fakeServer{byQuery: tc.replies}
+			got := run(t, intent("NotesOverviewIntent", "en-US", nil), server)
+			if !strings.HasPrefix(got.Speech, tc.want+" ") {
+				t.Errorf("speech = %q, want prefix %q", got.Speech, tc.want)
+			}
+			server.mu.Lock()
+			calls := make([]string, len(server.calls))
+			for i, c := range server.calls {
+				calls[i] = c.path + "?" + c.query.Encode()
+			}
+			server.mu.Unlock()
+			if strings.Join(calls, " ") != strings.Join(tc.wantCalls, " ") {
+				t.Errorf("calls %v, want %v", calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+func TestSearchWithoutTheHeaderClaimsNoMoreThanItKnows(t *testing.T) {
+	five := `[{"title":"1"},{"title":"2"},{"title":"3"},{"title":"4"},{"title":"5"}]`
+	for _, tc := range []struct {
+		name, locale string
+		reply        reply
+		want         string
+	}{
+		{"exactly the limit may be cut: at least", "en-US", ok(five),
+			"I found at least 5 notes about math, including: 1, 2, 3, 4, 5."},
+		{"de at least", "de-DE", ok(five), "Ich habe mindestens 5 Notizen zu math gefunden, unter anderem: 1, 2, 3, 4, 5."},
+		{"fewer than the limit is the whole list", "en-US", ok(`[{"title":"1"},{"title":"2"}]`),
+			"I found 2 notes about math, including: 1, 2."},
+		{"with the header the total is exact", "en-US", okTotal(five, "5"),
+			"I found 5 notes about math, including: 1, 2, 3, 4, 5."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newServer(map[string]reply{"/api/notes/search": tc.reply})
+			got := run(t, intent("SearchNotesIntent", tc.locale, map[string]string{"SearchQuery": "math"}), server)
+			if !strings.HasPrefix(got.Speech, tc.want+" ") {
+				t.Errorf("speech = %q, want prefix %q", got.Speech, tc.want)
+			}
+			if server.callCount() != 1 {
+				t.Errorf("%d calls, want one", server.callCount())
 			}
 		})
 	}

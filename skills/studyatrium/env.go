@@ -128,23 +128,33 @@ type object = map[string]any
 
 // getObjects GETs a JSON array and returns its objects; other elements are skipped.
 func getObjects(e *env, path string, query url.Values) ([]object, error) {
-	objects, _, err := getPage(e, path, query)
-	return objects, err
+	p, err := getPage(e, path, query)
+	return p.items, err
 }
 
 // totalCountHeader is the header in which StudyAtrium answers a list request with a limit with
 // the number of items that matched before the limit (docs/ARCHITECTURE.md "List limits").
 const totalCountHeader = "X-Total-Count"
 
-// getPage GETs a JSON array of objects that the query may have limited with limit=, and returns
-// its objects and how many matched in all: the X-Total-Count header of a server that applied the
-// limit, else the length of the array (a server that ignores the parameter sends the whole list,
-// which is then its own total). A header that is not a count at least as large as the array is
-// a failure: a wrong number must not be spoken.
-func getPage(e *env, path string, query url.Values) ([]object, int, error) {
+// page is the answer to a list request that may have carried limit=.
+type page struct {
+	items []object
+	// total is the X-Total-Count header when counted, else the number of items.
+	total int
+	// counted reports that the server sent X-Total-Count. Without it the reply is either the whole
+	// list (a server before StudyAtrium's list limits, which ignores limit=) or a limited list
+	// whose header a proxy dropped: the skill cannot tell them apart from the reply alone, so a
+	// handler must not speak total as exact where the limit could have cut the list.
+	counted bool
+}
+
+// getPage GETs a JSON array of objects that the query may have limited with limit=. A header
+// that is not a count at least as large as the array is a failure: a wrong number must not be
+// spoken.
+func getPage(e *env, path string, query url.Values) (page, error) {
 	items, rep, err := getWithReply[[]any](e, path, query)
 	if err != nil {
-		return nil, 0, err
+		return page{}, err
 	}
 	out := make([]object, 0, len(items))
 	for _, it := range items {
@@ -154,13 +164,13 @@ func getPage(e *env, path string, query url.Values) ([]object, int, error) {
 	}
 	raw := rep.HeaderValue(totalCountHeader)
 	if raw == "" {
-		return out, len(out), nil
+		return page{items: out, total: len(out)}, nil
 	}
 	total, convErr := strconv.Atoi(strings.TrimSpace(raw))
 	if convErr != nil || total < len(items) {
-		return nil, 0, errUnavailable
+		return page{}, errUnavailable
 	}
-	return out, total, nil
+	return page{items: out, total: total, counted: true}, nil
 }
 
 // getObject GETs a JSON object.

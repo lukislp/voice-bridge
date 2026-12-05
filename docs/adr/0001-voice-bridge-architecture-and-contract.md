@@ -425,7 +425,7 @@ All calls carry the header `X-Api-Key` and go to the origin inside the access to
 | `StudyProgramsIntent` | - | `GET /api/studyprograms` |
 | `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>&limit=5&content=false` |
-| `NotesOverviewIntent` | - | `GET /api/notes?limit=0` |
+| `NotesOverviewIntent` | - | `GET /api/notes?limit=0`; an empty answer without `X-Total-Count`: then `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
 | `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `AMAZON.YesIntent`, `AMAZON.NoIntent`, `SessionEndedRequest` | - | none (they also work without a link) |
 
@@ -434,7 +434,10 @@ The note and session lists have no size bound on the server, and an answer over 
 `content=false`, `from`, the count in the `X-Total-Count` header; contract link.v1, section 7),
 which need no scope of their own. A server without them sends the whole list as before and the
 skill counts it; when that list is over the cap, the skill says the server sent more than it reads
-and that an update fixes it, instead of "not reachable".
+and that an update fixes it, instead of "not reachable". An answer without the header is never
+turned into a count the limit may have cut (a proxy can drop the header of a new server): an empty
+answer to `limit=0` is checked with one call without parameters, and five search hits are "at
+least five".
 
 The behaviour of each intent is ported from `studylife-alexa/src/studylife_alexa/handlers.py`
 (period windows, ECTS arithmetic, fuzzy program match, session filters), with its tests. As today,
