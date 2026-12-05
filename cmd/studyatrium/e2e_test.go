@@ -81,11 +81,12 @@ func (s *userServer) Call(_ context.Context, call ports.ServerCall) (ports.Serve
 			return reply(401, `{}`)
 		}
 		return reply(200, `{"id":42}`)
-	case "GET /api/courses":
+	case "GET /api/metrics/summary":
 		if !authorized {
 			return reply(401, `{}`)
 		}
-		return reply(200, `[{"id":1,"name":"Maths"},{"id":2,"name":"Physics"},{"id":3,"name":"Chemistry"}]`)
+		return reply(200, `{"currentSemester":{"number":2,"courseCount":3,"courses":[`+
+			`{"courseId":1,"courseName":"Maths"},{"courseId":2,"courseName":"Physics"},{"courseId":3,"courseName":"Chemistry"}]}}`)
 	}
 	s.complain("unexpected call " + call.Method + " " + call.Path)
 	return reply(404, `{}`)
@@ -378,7 +379,7 @@ func TestEndToEndLinkingAndSkillRequest(t *testing.T) {
 
 	// 5. A voice request: the skill counts the courses on the user's server, in German.
 	ev := fl.event(clock, testSkillID, "CoursesIntent", "de-DE", tk.AccessToken)
-	if ev.Status != http.StatusOK || !strings.HasPrefix(ev.Speech, "Du hast aktuell 3 Kurse in StudyAtrium.") || ev.Card != "" {
+	if ev.Status != http.StatusOK || !strings.HasPrefix(ev.Speech, "Im 2. Semester hast du 3 Kurse.") || ev.Card != "" {
 		t.Fatalf("event = %+v", ev)
 	}
 
@@ -388,8 +389,18 @@ func TestEndToEndLinkingAndSkillRequest(t *testing.T) {
 		t.Error("refresh must issue new tokens")
 	}
 	ev = fl.event(clock, testSkillID, "CoursesIntent", "en-US", rt.AccessToken)
-	if ev.Status != http.StatusOK || !strings.HasPrefix(ev.Speech, "You currently have 3 courses in StudyAtrium.") {
+	if ev.Status != http.StatusOK || !strings.HasPrefix(ev.Speech, "You have 3 courses in semester 2.") {
 		t.Fatalf("event after refresh = %+v", ev)
+	}
+	// en-GB goes through the same function and answers in English (audit C6).
+	ev = fl.event(clock, testSkillID, "CoursesIntent", "en-GB", rt.AccessToken)
+	if ev.Status != http.StatusOK || !strings.HasPrefix(ev.Speech, "You have 3 courses in semester 2.") {
+		t.Fatalf("en-GB event = %+v", ev)
+	}
+	// Help works without a link, with the linking card (audit C5).
+	ev = fl.event(clock, testSkillID, "AMAZON.HelpIntent", "en-GB", "")
+	if ev.Status != http.StatusOK || !strings.HasPrefix(ev.Speech, "Study Atrium answers questions") || ev.Card != "LinkAccount" {
+		t.Fatalf("unlinked help = %+v", ev)
 	}
 
 	// A code is single use by lifetime only, but a replay with a wrong verifier fails.

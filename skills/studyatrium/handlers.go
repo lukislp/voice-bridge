@@ -3,6 +3,7 @@ package studyatrium
 import (
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,17 +15,71 @@ import (
 
 func (e *env) test() ports.SkillResponse { return e.answer(e.t.TestOK) }
 
-func (e *env) help() ports.SkillResponse { return e.ask(e.t.Help) }
+func (e *env) help() ports.SkillResponse {
+	if !e.req.Linked {
+		return e.unlinkedHelp()
+	}
+	return e.askWith(e.t.Help, e.t.HelpReprompt)
+}
 
-func (e *env) fallback() ports.SkillResponse { return e.ask(e.t.Fallback) }
+func (e *env) fallback() ports.SkillResponse {
+	if !e.req.Linked {
+		return e.unlinkedHelp()
+	}
+	return e.askWith(e.t.Fallback, e.t.HelpReprompt)
+}
 
-func (e *env) navigateHome() ports.SkillResponse { return e.ask(e.t.NavigateHome) }
+func (e *env) navigateHome() ports.SkillResponse {
+	if !e.req.Linked {
+		return e.unlinkedHelp()
+	}
+	return e.askWith(e.t.NavigateHome, e.t.AskReprompt)
+}
+
+// yes answers a "yes" to "Anything else?": the question what the user wants to know.
+func (e *env) yes() ports.SkillResponse {
+	if !e.req.Linked {
+		return e.unlinkedHelp()
+	}
+	return e.askWith(e.t.AskReprompt, e.t.HelpReprompt)
+}
 
 func (e *env) stop() ports.SkillResponse {
 	return ports.SkillResponse{Speech: e.t.Goodbye, EndSession: true}
 }
 
+// courses answers how many courses the user has in the current semester, as the app counts
+// them: the metrics summary's currentSemester (the most common semester of the active
+// program's selected, not completed courses, and that semester's active courses). A server
+// without that field (before StudyAtrium's summary had it) only knows the program's whole
+// module catalogue; the skill then says that number as what it is.
 func (e *env) courses() ports.SkillResponse {
+	summary, err := getObject(e, summaryPath, nil)
+	if err != nil {
+		return e.failed(err)
+	}
+	semester, present := summary["currentSemester"]
+	if !present {
+		return e.programModules()
+	}
+	if semester == nil {
+		return e.answer(e.t.CoursesNoSemester)
+	}
+	s, _ := semester.(object)
+	number, okNumber := truncate(s["number"])
+	count, okCount := truncate(s["courseCount"])
+	if !okNumber || !okCount || number <= 0 || count < 0 {
+		return e.failed(errUnavailable)
+	}
+	if count == 0 {
+		return e.answer(e.t.CoursesNoSemester)
+	}
+	return e.answer(e.t.CoursesInSemester(number, count))
+}
+
+// programModules answers the course question on a server whose summary has no current
+// semester: the number of modules in the active program's catalogue.
+func (e *env) programModules() ports.SkillResponse {
 	courses, err := getObjects(e, "/api/courses", nil)
 	if err != nil {
 		return e.failed(err)
@@ -32,7 +87,7 @@ func (e *env) courses() ports.SkillResponse {
 	if len(courses) == 0 {
 		return e.answer(e.t.CoursesNone)
 	}
-	return e.answer(e.t.CoursesCount(len(courses)))
+	return e.answer(e.t.ProgramModules(len(courses)))
 }
 
 func (e *env) timerStatus() ports.SkillResponse {
@@ -57,13 +112,25 @@ func (e *env) recentSessions() ports.SkillResponse {
 	if len(sessions) == 0 {
 		return e.answer(e.t.RecentSessionsNone)
 	}
+	return e.answer(e.t.RecentSessions(len(sessions), strings.Join(recentCourseNames(sessions), ", ")))
+}
+
+// maxRecentNames is how many course names the recent sessions answer lists.
+const maxRecentNames = 3
+
+// recentCourseNames lists the distinct course names of the sessions in their order, at most
+// maxRecentNames: a course studied in several sessions is named once.
+func recentCourseNames(sessions []object) []string {
 	var names []string
-	for _, s := range sessions[:min(5, len(sessions))] {
-		if truthy(s["courseName"]) {
-			names = append(names, text(s["courseName"]))
+	for _, s := range sessions {
+		if len(names) == maxRecentNames {
+			break
+		}
+		if name := text(s["courseName"]); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
-	return e.answer(e.t.RecentSessions(len(sessions), strings.Join(names, ", ")))
+	return names
 }
 
 func (e *env) nextSession() ports.SkillResponse {

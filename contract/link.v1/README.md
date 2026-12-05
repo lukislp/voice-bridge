@@ -257,10 +257,10 @@ exactly these calls:
 | Intent | Slots | Server call(s) |
 | --- | --- | --- |
 | `LaunchRequest`, `TestIntent` | none | none |
-| `CoursesIntent` | none | `GET /api/courses` |
+| `CoursesIntent` | none | `GET /api/metrics/summary` (`currentSemester`); a server without that field: `GET /api/courses` |
 | `TimerStatusIntent` | none | `GET /api/timerstate` (read only) |
-| `StudyTimeIntent` | `TimePeriod` (today, this week, last week, this month, last month) | this week, this month, last week: `GET /api/metrics/summary`; last month: `GET /api/metrics/summary?now=<last second of the previous month>`; today: `GET /api/sessions/history?days=1&onlyCompleted=false`, then `GET /api/courses` when a session of today counts |
-| `RecentSessionsIntent` | none | `GET /api/sessions/history` |
+| `StudyTimeIntent` | `TimePeriod` (today, yesterday, this week, last week, this month, last month) | today, this week, this month, last week: `GET /api/metrics/summary`; yesterday, last month: `GET /api/metrics/summary?now=<last second of yesterday or of the previous month>`; today and yesterday on a server without `hours.today`: then `GET /api/sessions/history?days=<1 or 2>&onlyCompleted=false` and, when a session of that day counts, `GET /api/courses` |
+| `RecentSessionsIntent` | none | `GET /api/sessions/history?days=7` |
 | `NextSessionIntent` | none | `GET /api/sessions` |
 | `CourseGoalsIntent` | none | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | none | `GET /api/studyprograms` |
@@ -268,7 +268,7 @@ exactly these calls:
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>` |
 | `NotesOverviewIntent` | none | `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
-| `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `SessionEndedRequest` | none | none |
+| `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `AMAZON.YesIntent`, `AMAZON.NoIntent`, `SessionEndedRequest` | none | none (they also work without a link) |
 
 There is no delete, no edit and no timer start or stop. The key's scopes (section 4) MUST allow
 exactly these calls; a call outside the scopes answers `403`.
@@ -281,13 +281,13 @@ array or object (a list endpoint answers an array; elements that are not objects
 
 | Call | Members the skill reads |
 | --- | --- |
-| `GET /api/courses` | the number of elements; `id` (the active program's courses for today's study time) |
+| `GET /api/courses` | the number of elements (the program's modules, on a server without `currentSemester`); `id` (the active program's courses for a day's study time) |
 | `GET /api/timerstate` | `isRunning`, `isBreak` |
-| `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); for today's study time also `courseId`, `isCompleted`; times are the server's naive local times |
+| `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); for a day's study time also `courseId`, `isCompleted`; times are the server's naive local times |
 | `GET /api/coursegoals` | `completedAt` |
 | `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
 | `GET /api/metrics/summary(?program=)` | `ects.earned`, `ects.total`, `program.name` |
-| `GET /api/metrics/summary(?now=)` | `hours.week`, `hours.month`, `weeklyReport.hours` (studied hours of the active program; a missing number is a failure) |
+| `GET /api/metrics/summary(?now=)` | `hours.today` (optional: absent on older servers, then the skill counts the day), `hours.week`, `hours.month`, `weeklyReport.hours` (studied hours of the active program; another missing number is a failure); `currentSemester` (`null`, or `number` and `courseCount`; absent on older servers) |
 | `GET /api/notes/search?q=`, `GET /api/notes` | the number of elements |
 | `POST /api/notes` | request `{"title": <string>, "content": <string>}`; the body of the answer is not read |
 

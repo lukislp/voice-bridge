@@ -19,16 +19,25 @@ import (
 // model (skill-package/interactionModels/custom/*.json).
 const (
 	PeriodToday     = "today"
+	PeriodYesterday = "yesterday"
 	PeriodThisWeek  = "this_week"
 	PeriodLastWeek  = "last_week"
 	PeriodThisMonth = "this_month"
 	PeriodLastMonth = "last_month"
 )
 
-// PeriodIDs lists every TimePeriod id.
-var PeriodIDs = []string{PeriodToday, PeriodThisWeek, PeriodLastWeek, PeriodThisMonth, PeriodLastMonth}
+// PeriodIDs lists every TimePeriod id, in the order of the interaction models.
+var PeriodIDs = []string{PeriodToday, PeriodYesterday, PeriodThisWeek, PeriodLastWeek, PeriodThisMonth, PeriodLastMonth}
 
-// keyword maps a spoken phrase (lower case) to a period id.
+// PeriodIsPast reports whether a TimePeriod id is a period that is over: its answer without
+// study time says "did not study", not "not yet".
+func PeriodIsPast(id string) bool {
+	return id == PeriodYesterday || id == PeriodLastWeek || id == PeriodLastMonth
+}
+
+// keyword maps a spoken phrase (lower case) to a period id; an empty id marks a phrase that
+// names a period the skill does not answer ("vorgestern"), so a shorter keyword inside it
+// ("gestern") does not match.
 type keyword struct{ phrase, id string }
 
 // Texts is the text set of one locale. The exported string fields are fixed texts; the
@@ -38,6 +47,18 @@ type Texts struct {
 	FollowupReprompt string
 	// Welcome opens the skill.
 	Welcome string
+	// AskReprompt is the short question that reprompts the welcome and answers a "yes".
+	AskReprompt string
+	// HelpReprompt is the short reprompt of Help and Fallback: the question with one example.
+	HelpReprompt string
+	// HelpUnlinked answers Help and Fallback without a linked account: what the skill does and
+	// that it needs the link (spoken with the account-linking card).
+	HelpUnlinked string
+	// StudyTimeUnknownPeriod answers a study time question for a period the skill does not know.
+	StudyTimeUnknownPeriod string
+	// CoursesNoSemester answers the course question when no course is active (none selected,
+	// or all completed), so there is no current semester.
+	CoursesNoSemester string
 	// TestOK answers TestIntent.
 	TestOK string
 	// NotLinked is spoken with the account-linking card when no link exists.
@@ -72,11 +93,14 @@ type Texts struct {
 	dayFirst bool // dates read "2 December" rather than "December 2"
 	hour24   bool
 
-	word struct{ course, hour, minute, session, goal, program, note [2]string }
+	word struct{ course, module, hour, minute, session, goal, program, note [2]string }
 
 	durationAnd       string
-	coursesCount      string
+	coursesSemester   string
+	programModules    string
 	studyTimeNone     string
+	studyTimeNonePast string
+	studyTimePast     string
 	studyTime         string
 	recentPrefix      string
 	recentNames       string
@@ -134,17 +158,35 @@ func (t *Texts) Duration(totalMinutes int) string {
 	return fmt.Sprintf(t.durationAnd, t.Pluralize(hours, t.word.hour), t.Pluralize(minutes, t.word.minute))
 }
 
-// CoursesCount answers how many courses the user has.
-func (t *Texts) CoursesCount(n int) string {
-	return fmt.Sprintf(t.coursesCount, t.Pluralize(n, t.word.course))
+// CoursesInSemester answers how many courses the user has in the current semester.
+func (t *Texts) CoursesInSemester(semester, n int) string {
+	return fmt.Sprintf(t.coursesSemester, semester, t.Pluralize(n, t.word.course))
 }
 
-// StudyTimeNone answers a period without study time. label comes from PeriodLabel.
+// ProgramModules answers the course question on a server that does not name the current
+// semester: the number of modules of the active study program, said as such.
+func (t *Texts) ProgramModules(n int) string {
+	return fmt.Sprintf(t.programModules, t.Pluralize(n, t.word.module))
+}
+
+// StudyTimeNone answers a period without study time that is still running. label comes from
+// PeriodLabel.
 func (t *Texts) StudyTimeNone(label string) string { return fmt.Sprintf(t.studyTimeNone, label) }
 
-// StudyTime answers the study time of a period. duration comes from Duration.
+// StudyTimeNonePast answers a period without study time that is over (PeriodIsPast).
+func (t *Texts) StudyTimeNonePast(label string) string {
+	return fmt.Sprintf(t.studyTimeNonePast, label)
+}
+
+// StudyTime answers the study time of a period that is still running. duration comes from
+// Duration.
 func (t *Texts) StudyTime(label, duration string) string {
 	return fmt.Sprintf(t.studyTime, label, duration)
+}
+
+// StudyTimePast answers the study time of a period that is over (PeriodIsPast).
+func (t *Texts) StudyTimePast(label, duration string) string {
+	return fmt.Sprintf(t.studyTimePast, label, duration)
 }
 
 // RecentSessions answers the number of recent sessions and, when names is not empty, where.

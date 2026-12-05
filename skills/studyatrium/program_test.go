@@ -204,6 +204,32 @@ func TestFindProgramByName(t *testing.T) {
 	}
 }
 
+func TestFindProgramByNameShortQueries(t *testing.T) {
+	// The audit's probes: initials win over a containment, and a one or two letter query
+	// matches no name it merely occurs in.
+	tests := []struct {
+		programs []string
+		query    string
+		want     string // "" for none
+	}{
+		{[]string{"Musikinformatik", "Künstliche Intelligenz"}, "KI", "Künstliche Intelligenz"},
+		{[]string{"Mathematik", "Informatik B.Sc."}, "a", ""},
+		{[]string{"Mathematik", "Informatik B.Sc."}, "in", ""},
+		{[]string{"Mathematik", "Informatik B.Sc."}, "mat", "Mathematik"},
+		{[]string{"Mathematik", "Informatik B.Sc."}, "Info", "Informatik B.Sc."},
+	}
+	for _, tc := range tests {
+		programs := make([]object, len(tc.programs))
+		for i, name := range tc.programs {
+			programs[i] = object{"name": name}
+		}
+		got := findProgramByName(programs, tc.query)
+		if name := textOr(got, "name", ""); name != tc.want {
+			t.Errorf("%v / %q = %q, want %q", tc.programs, tc.query, name, tc.want)
+		}
+	}
+}
+
 func TestNameWords(t *testing.T) {
 	tests := []struct {
 		in   string

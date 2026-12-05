@@ -13,11 +13,11 @@
           "largeIconUri": "file://assets/images/large-icon.png",
           "name": "StudyAtrium",
           "summary": "Sprachsteuerung für deinen eigenen StudyAtrium-Server.",
-          "description": "Frag nach deinen Kursen, deinem Fokus-Timer, deiner Lernzeit, deiner nächsten Lernsession, deinen Lernzielen und Studiengängen oder lege eine Notiz an. Der Skill spricht mit deinem eigenen StudyAtrium-Server.",
+          "description": "Frag nach deiner Lernzeit, deinen Kursen im aktuellen Semester, deiner nächsten Lernsession, deinem Fortschritt im Studiengang, deinen Lernzielen und deinem Fokus-Timer, durchsuche deine Notizen oder lege eine Notiz an.\n\nVoraussetzung: Du brauchst einen eigenen StudyAtrium-Server (selbst gehostet), der über HTTPS aus dem Internet erreichbar ist und auf dem Alexa in den Einstellungen eingeschaltet ist.\n\nSo verknüpfst du dein Konto: 1. Aktiviere den Skill in der Alexa-App. 2. Gib auf der Seite, die sich öffnet, die Adresse deines StudyAtrium-Servers ein. 3. Melde dich auf deinem Server an und erlaube den Zugriff für StudyAtrium für Alexa. 4. Du kehrst automatisch zur Alexa-App zurück. Der Skill legt kein eigenes Konto an: Deine Daten bleiben auf deinem Server, und du kannst den Zugriff dort jederzeit widerrufen.",
           "examplePhrases": [
-            "Alexa, öffne study atrium",
-            "Alexa, frag study atrium wie lange habe ich diese Woche gelernt",
-            "Alexa, sag study atrium erstelle eine Notiz Mathe wiederholen"
+            "Alexa, öffne Study Atrium",
+            "Alexa, frag Study Atrium wie lange habe ich diese Woche gelernt",
+            "Alexa, frag Study Atrium wann ist meine nächste Lernsession"
           ],
           "keywords": ["studium", "lernen", "timer", "notizen"]
         },
@@ -26,11 +26,11 @@
           "largeIconUri": "file://assets/images/large-icon.png",
           "name": "StudyAtrium",
           "summary": "Voice control for your own StudyAtrium server.",
-          "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programs, or create a note. The skill talks to your own StudyAtrium server.",
+          "description": "Ask about your study time, your courses this semester, your next study session, your progress in your study program, your study goals and your focus timer, search your notes or create a note.\n\nRequirement: you need your own StudyAtrium server (self-hosted) that is reachable over HTTPS from the internet, with Alexa switched on in its settings.\n\nHow to link your account: 1. Enable the skill in the Alexa app. 2. On the page that opens, enter the address of your StudyAtrium server. 3. Sign in on your server and allow access for StudyAtrium for Alexa. 4. You return to the Alexa app automatically. The skill keeps no account of its own: your data stays on your server, and you can revoke the skill's access there at any time.",
           "examplePhrases": [
-            "Alexa, open study atrium",
-            "Alexa, ask study atrium how long have I studied this week",
-            "Alexa, tell study atrium to create a note review math"
+            "Alexa, open Study Atrium",
+            "Alexa, ask Study Atrium how long have I studied this week",
+            "Alexa, ask Study Atrium when is my next study session"
           ],
           "keywords": ["study", "learning", "timer", "notes"]
         },
@@ -39,11 +39,11 @@
           "largeIconUri": "file://assets/images/large-icon.png",
           "name": "StudyAtrium",
           "summary": "Voice control for your own StudyAtrium server.",
-          "description": "Ask about your courses, your focus timer, your study time, your next study session, your goals and study programmes, or create a note. The skill talks to your own StudyAtrium server.",
+          "description": "Ask about your study time, your courses this semester, your next study session, your progress in your study programme, your study goals and your focus timer, search your notes or create a note.\n\nRequirement: you need your own StudyAtrium server (self-hosted) that is reachable over HTTPS from the internet, with Alexa switched on in its settings.\n\nHow to link your account: 1. Enable the skill in the Alexa app. 2. On the page that opens, enter the address of your StudyAtrium server. 3. Sign in on your server and allow access for StudyAtrium for Alexa. 4. You return to the Alexa app automatically. The skill keeps no account of its own: your data stays on your server, and you can revoke the skill's access there at any time.",
           "examplePhrases": [
-            "Alexa, open study atrium",
-            "Alexa, ask study atrium how long have I studied this week",
-            "Alexa, tell study atrium to create a note revise maths"
+            "Alexa, open Study Atrium",
+            "Alexa, ask Study Atrium how long have I studied this week",
+            "Alexa, ask Study Atrium when is my next study session"
           ],
           "keywords": ["study", "revision", "timer", "notes"]
         }

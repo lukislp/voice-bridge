@@ -157,6 +157,7 @@ type fakeSkill struct {
 	reqs     []ports.SkillRequest
 	servers  []ports.ServerClient
 	ctxs     []context.Context
+	linkFree map[string]bool
 }
 
 func (s *fakeSkill) Handle(ctx context.Context, req ports.SkillRequest, server ports.ServerClient) (ports.SkillResponse, error) {
@@ -173,6 +174,13 @@ func (s *fakeSkill) Handle(ctx context.Context, req ports.SkillRequest, server p
 		run(ctx, server)
 	}
 	return resp, err
+}
+
+// LinkFree answers for the intents listed in linkFree.
+func (s *fakeSkill) LinkFree(intent string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.linkFree[intent]
 }
 
 // Notice names the locale and the notice, so a test sees which one was spoken.

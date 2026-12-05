@@ -398,7 +398,10 @@ Alexa calls the skill function through the Alexa Skills Kit trigger
    it first; the core already models the rule as a separate verifier.
 4. **The access token.** `context.System.user.accessToken` is opened with the token key ring. A
    missing token, one that does not open or one that has expired answers with a `LinkAccount` card
-   and a short spoken prompt. The skill runs only with an opened token.
+   and a short spoken prompt. The skill runs only with an opened token, except for the intents it
+   declares link-free (`Skill.LinkFree`: help, stop, cancel, fallback, yes, no, navigate home),
+   which certification requires to work without a link. Those run with `Linked` false, the
+   profile's default time zone and a server client that refuses every call.
 
 Skill events (enable, disable, link, unlink) are not subscribed in v1: there is nothing to clean up
 (decision Q13).
@@ -412,10 +415,10 @@ All calls carry the header `X-Api-Key` and go to the origin inside the access to
 | Intent | Slots | Server call(s) |
 | --- | --- | --- |
 | `LaunchRequest`, `TestIntent` | - | none |
-| `CoursesIntent` | - | `GET /api/courses` |
+| `CoursesIntent` | - | `GET /api/metrics/summary` (`currentSemester`); a server without that field: `GET /api/courses` |
 | `TimerStatusIntent` | - | `GET /api/timerstate` (read only) |
-| `StudyTimeIntent` | `TimePeriod` (today, this week, last week, this month, last month) | `GET /api/metrics/summary` (with `now=` for last month); today: `GET /api/sessions/history?days=1&onlyCompleted=false` and `GET /api/courses` (contract link.v1, section 7) |
-| `RecentSessionsIntent` | - | `GET /api/sessions/history` |
+| `StudyTimeIntent` | `TimePeriod` (today, yesterday, this week, last week, this month, last month) | `GET /api/metrics/summary` (with `now=` for yesterday and last month); on a server without `hours.today` also `GET /api/sessions/history` and `GET /api/courses` (contract link.v1, section 7) |
+| `RecentSessionsIntent` | - | `GET /api/sessions/history?days=7` |
 | `NextSessionIntent` | - | `GET /api/sessions` |
 | `CourseGoalsIntent` | - | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | - | `GET /api/studyprograms` |
@@ -423,7 +426,7 @@ All calls carry the header `X-Api-Key` and go to the origin inside the access to
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>` |
 | `NotesOverviewIntent` | - | `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
-| `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `SessionEndedRequest` | - | none |
+| `AMAZON.HelpIntent`, `AMAZON.FallbackIntent`, `AMAZON.CancelIntent`, `AMAZON.StopIntent`, `AMAZON.NavigateHomeIntent`, `AMAZON.YesIntent`, `AMAZON.NoIntent`, `SessionEndedRequest` | - | none (they also work without a link) |
 
 The behaviour of each intent is ported from `studylife-alexa/src/studylife_alexa/handlers.py`
 (period windows, ECTS arithmetic, fuzzy program match, session filters), with its tests. As today,

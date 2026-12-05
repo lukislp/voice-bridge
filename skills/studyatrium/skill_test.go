@@ -3,6 +3,8 @@ package studyatrium
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,40 +13,57 @@ import (
 )
 
 func TestBuiltInsAndStaticIntents(t *testing.T) {
+	const (
+		helpDE = "Study Atrium liest deine Lerndaten von deinem eigenen StudyAtrium-Server. Ich sage dir, " +
+			"wie lange du heute, gestern, diese oder letzte Woche und diesen oder letzten Monat gelernt hast, " +
+			"welche Kurse du im aktuellen Semester hast, wann deine nächste Lernsession ist, wie weit du in " +
+			"deinem Studiengang bist, wie viele Lernziele noch offen sind und ob dein Fokus-Timer läuft. " +
+			"Ich kann deine Notizen durchsuchen und eine neue Notiz anlegen. Was möchtest du wissen?"
+		helpEN = "Study Atrium reads your study data from your own StudyAtrium server. I can tell you how long " +
+			"you've studied today, yesterday, this or last week, and this or last month, which courses you " +
+			"have this semester, when your next study session is, how far you are in your study program, " +
+			"how many study goals are still open and whether your focus timer is running. I can also search " +
+			"your notes and create a new note. What would you like to know?"
+		helpRepromptDE = "Du kannst zum Beispiel fragen, wie lange du diese Woche gelernt hast. Was möchtest du wissen?"
+		helpRepromptEN = "For example, ask how long you've studied this week. What would you like to know?"
+		askDE          = "Was möchtest du wissen?"
+		askEN          = "What would you like to know?"
+		fallbackDE     = "Das habe ich nicht verstanden. Du kannst zum Beispiel fragen, wie lange du diese Woche " +
+			"gelernt hast. Was möchtest du wissen?"
+		fallbackEN = "I didn't get that. You can ask, for example, how long you've studied this week. " +
+			"What would you like to know?"
+	)
+	other := ports.SkillRequest{Kind: "other", Locale: "en-US", Linked: true}
 	tests := []struct {
-		name   string
-		req    ports.SkillRequest
-		speech string
-		end    bool
-		reask  bool // reprompt equals the speech
-		follow string
+		name             string
+		req              ports.SkillRequest
+		speech, reprompt string // reprompt "" means the session ends
 	}{
 		{"launch de", ports.SkillRequest{Kind: ports.KindLaunch, Locale: "de-DE"},
 			"Willkommen bei Study Atrium. Du kannst nach deiner Lernzeit, deinen Kursen, deiner nächsten " +
-				"Lernsession oder deinen Notizen fragen. Was möchtest du wissen?", false, true, ""},
+				"Lernsession oder deinen Notizen fragen. Was möchtest du wissen?", askDE},
 		{"launch en-GB", ports.SkillRequest{Kind: ports.KindLaunch, Locale: "en-GB"},
 			"Welcome to Study Atrium. You can ask about your study time, your courses, your next " +
-				"study session or your notes. What would you like to know?", false, true, ""},
+				"study session or your notes. What would you like to know?", askEN},
 		{"test de", intent("TestIntent", "de-DE", nil),
-			answerOf("Verbindung funktioniert. Study Atrium ist bereit.", followDE), false, false, followDE},
+			answerOf("Verbindung funktioniert. Study Atrium ist bereit.", followDE), followDE},
 		{"test en-US", intent("TestIntent", "en-US", nil),
-			answerOf("Connection is working. Study Atrium is ready.", followEN), false, false, followEN},
-		{"help en", intent("AMAZON.HelpIntent", "en-US", nil),
-			"You can ask me things like: how many courses do I have, is my focus timer running, " +
-				"how long have I studied today, what are my study goals, or create a note.", false, true, ""},
-		{"fallback de", intent("AMAZON.FallbackIntent", "de-DE", nil),
-			"Das habe ich nicht verstanden. Sag zum Beispiel: wie viele Kurse habe ich.", false, true, ""},
-		{"unknown intent answers like fallback", intent("SomethingElseIntent", "en-US", nil),
-			"I didn't get that. Try saying: how many courses do I have.", false, true, ""},
-		{"unknown kind answers like fallback", ports.SkillRequest{Kind: "other", Locale: "en-US"},
-			"I didn't get that. Try saying: how many courses do I have.", false, true, ""},
+			answerOf("Connection is working. Study Atrium is ready.", followEN), followEN},
+		{"help de", intent("AMAZON.HelpIntent", "de-DE", nil), helpDE, helpRepromptDE},
+		{"help en", intent("AMAZON.HelpIntent", "en-US", nil), helpEN, helpRepromptEN},
+		{"fallback de", intent("AMAZON.FallbackIntent", "de-DE", nil), fallbackDE, helpRepromptDE},
+		{"unknown intent answers like fallback", intent("SomethingElseIntent", "en-US", nil), fallbackEN, helpRepromptEN},
+		{"unknown kind answers like fallback", other, fallbackEN, helpRepromptEN},
 		{"navigate home de", intent("AMAZON.NavigateHomeIntent", "de-DE", nil),
-			"Du bist bereits bei Study Atrium. Frag mich einfach etwas, zum Beispiel wie viele Kurse du hast.",
-			false, true, ""},
+			"Du bist bereits bei Study Atrium. Was möchtest du wissen?", askDE},
 		{"navigate home en", intent("AMAZON.NavigateHomeIntent", "en-GB", nil),
-			"You're already at Study Atrium. Just ask me something, like how many courses you have.", false, true, ""},
-		{"stop de", intent("AMAZON.StopIntent", "de-DE", nil), "Bis bald.", true, false, ""},
-		{"cancel en", intent("AMAZON.CancelIntent", "en-US", nil), "See you soon.", true, false, ""},
+			"You're already at Study Atrium. What would you like to know?", askEN},
+		{"yes de", intent("AMAZON.YesIntent", "de-DE", nil), askDE, helpRepromptDE},
+		{"yes en", intent("AMAZON.YesIntent", "en-GB", nil), askEN, helpRepromptEN},
+		{"no de", intent("AMAZON.NoIntent", "de-DE", nil), "Bis bald.", ""},
+		{"no en", intent("AMAZON.NoIntent", "en-US", nil), "See you soon.", ""},
+		{"stop de", intent("AMAZON.StopIntent", "de-DE", nil), "Bis bald.", ""},
+		{"cancel en", intent("AMAZON.CancelIntent", "en-US", nil), "See you soon.", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,22 +72,11 @@ func TestBuiltInsAndStaticIntents(t *testing.T) {
 			if got.Speech != tc.speech {
 				t.Errorf("speech = %q, want %q", got.Speech, tc.speech)
 			}
-			if got.EndSession != tc.end {
-				t.Errorf("EndSession = %v, want %v", got.EndSession, tc.end)
+			if got.Reprompt != tc.reprompt || got.EndSession != (tc.reprompt == "") {
+				t.Errorf("reprompt = %q, end = %v, want %q", got.Reprompt, got.EndSession, tc.reprompt)
 			}
-			switch {
-			case tc.end:
-				if got.Reprompt != "" {
-					t.Errorf("a closing answer has reprompt %q", got.Reprompt)
-				}
-			case tc.reask:
-				if got.Reprompt != tc.speech {
-					t.Errorf("reprompt = %q, want the speech", got.Reprompt)
-				}
-			default:
-				if got.Reprompt != tc.follow {
-					t.Errorf("reprompt = %q, want %q", got.Reprompt, tc.follow)
-				}
+			if got.Reprompt != "" && got.Reprompt == got.Speech && len(got.Speech) > 60 {
+				t.Errorf("a long text is its own reprompt: %q", got.Speech)
 			}
 			if got.Outcome != ports.OutcomeAnswer {
 				t.Errorf("outcome = %q", got.Outcome)
@@ -80,12 +88,87 @@ func TestBuiltInsAndStaticIntents(t *testing.T) {
 	}
 }
 
+// TestQuestionsEndWithAQuestion: every text that keeps the session open as a question asks one.
+func TestQuestionsEndWithAQuestion(t *testing.T) {
+	for _, locale := range []string{"de-DE", "en-US", "en-GB"} {
+		for _, name := range []string{"AMAZON.HelpIntent", "AMAZON.FallbackIntent", "AMAZON.NavigateHomeIntent", "AMAZON.YesIntent"} {
+			got := run(t, intent(name, locale, nil), newServer(nil))
+			if !strings.HasSuffix(got.Speech, "?") || !strings.HasSuffix(got.Reprompt, "?") {
+				t.Errorf("%s %s: %q / %q", locale, name, got.Speech, got.Reprompt)
+			}
+		}
+		launch := run(t, ports.SkillRequest{Kind: ports.KindLaunch, Locale: locale}, newServer(nil))
+		if !strings.HasSuffix(launch.Speech, "?") || !strings.HasSuffix(launch.Reprompt, "?") {
+			t.Errorf("%s launch: %+v", locale, launch)
+		}
+	}
+}
+
+func TestWithoutALink(t *testing.T) {
+	const (
+		unlinkedDE = "Study Atrium beantwortet Fragen zu deinem Studium mit den Daten deines eigenen " +
+			"StudyAtrium-Servers: deine Lernzeit, deine Kurse, deine nächste Lernsession und deine Notizen. " +
+			"Dafür verknüpfst du den Skill in der Alexa-App mit deinem Server. " +
+			"Ich habe dir dazu einen Link in der Alexa-App geschickt."
+		unlinkedEN = "Study Atrium answers questions about your studies with the data of your own StudyAtrium " +
+			"server: your study time, your courses, your next study session and your notes. To use it, link " +
+			"the skill to your server in the Alexa app. I've sent a link to the Alexa app."
+	)
+	tests := []struct {
+		intent, locale, speech string
+		outcome                ports.Outcome
+	}{
+		{"AMAZON.HelpIntent", "de-DE", unlinkedDE, ports.OutcomeLinkRequired},
+		{"AMAZON.HelpIntent", "en-GB", unlinkedEN, ports.OutcomeLinkRequired},
+		{"AMAZON.FallbackIntent", "en-US", unlinkedEN, ports.OutcomeLinkRequired},
+		{"AMAZON.NavigateHomeIntent", "de-DE", unlinkedDE, ports.OutcomeLinkRequired},
+		{"AMAZON.YesIntent", "en-US", unlinkedEN, ports.OutcomeLinkRequired},
+		{"AMAZON.NoIntent", "de-DE", "Bis bald.", ports.OutcomeAnswer},
+		{"AMAZON.StopIntent", "en-US", "See you soon.", ports.OutcomeAnswer},
+		{"AMAZON.CancelIntent", "de-DE", "Bis bald.", ports.OutcomeAnswer},
+	}
+	for _, tc := range tests {
+		t.Run(tc.intent+"/"+tc.locale, func(t *testing.T) {
+			req := intent(tc.intent, tc.locale, nil)
+			req.Linked = false
+			server := newServer(nil)
+			got := run(t, req, server)
+			if got.Speech != tc.speech || got.Outcome != tc.outcome || !got.EndSession || got.Reprompt != "" {
+				t.Errorf("got %+v", got)
+			}
+			if n := server.callCount(); n != 0 {
+				t.Errorf("%d server calls without a link", n)
+			}
+		})
+	}
+}
+
+func TestLinkFree(t *testing.T) {
+	s := New()
+	for name := range handlers {
+		want := strings.HasPrefix(name, "AMAZON.")
+		if got := s.LinkFree(name); got != want {
+			t.Errorf("LinkFree(%s) = %v, want %v: only the built-in intents work without the server", name, got, want)
+		}
+	}
+	for name := range linkFree {
+		if _, ok := handlers[name]; !ok {
+			t.Errorf("link-free intent %s has no handler", name)
+		}
+	}
+	if s.LinkFree("") || s.LinkFree("SomethingElseIntent") {
+		t.Error("an unknown intent is link-free")
+	}
+}
+
 func TestNilLocationDefaultsToUTC(t *testing.T) {
-	// 2026-08-30T10:30:00 naive read in UTC is 30 minutes ago at now = 11:00 UTC.
+	// 2026-08-30T10:30:00 naive read in UTC is 30 minutes ago at now = 11:00 UTC (a server
+	// without hours.today: the skill counts the day itself).
 	req := intent("StudyTimeIntent", "en-US", map[string]string{"TimePeriod": "today"})
 	req.Location = nil
 	req.Now = time.Date(2026, 8, 30, 11, 0, 0, 0, time.UTC)
 	server := newServer(map[string]reply{
+		"/api/metrics/summary":  ok(`{"hours":{"week":1}}`),
 		"/api/sessions/history": ok(`[{"courseId":1,"startTime":"2026-08-30T10:00:00","endTime":"2026-08-30T10:30:00"}]`),
 		"/api/courses":          ok(`[{"id":1}]`),
 	})
@@ -96,20 +179,37 @@ func TestNilLocationDefaultsToUTC(t *testing.T) {
 }
 
 func TestCourses(t *testing.T) {
+	semester := func(number, count int) string {
+		return `{"currentSemester":{"number":` + strconv.Itoa(number) + `,"courseCount":` + strconv.Itoa(count) +
+			`,"courses":[]}}`
+	}
 	tests := []struct {
-		name, locale, body, want string
+		name, locale, summary string
+		courses               string // the course list, asked only from a server without currentSemester
+		want                  string
 	}{
-		{"de plural", "de-DE", `[{"id":1},{"id":2}]`, "Du hast aktuell 2 Kurse in StudyAtrium."},
-		{"de singular", "de-DE", `[{"id":1}]`, "Du hast aktuell 1 Kurs in StudyAtrium."},
-		{"de none", "de-DE", `[]`, "Du hast aktuell keine Kurse in StudyAtrium angelegt."},
-		{"null is none", "de-DE", `null`, "Du hast aktuell keine Kurse in StudyAtrium angelegt."},
-		{"en plural", "en-US", `[{"id":1},{"id":2}]`, "You currently have 2 courses in StudyAtrium."},
-		{"en singular", "en-GB", `[{"id":1}]`, "You currently have 1 course in StudyAtrium."},
-		{"en none", "en-US", `[]`, "You don't have any courses set up in StudyAtrium yet."},
+		{"de current semester", "de-DE", semester(3, 6), "", "Im 3. Semester hast du 6 Kurse."},
+		{"de one course", "de-DE", semester(1, 1), "", "Im 1. Semester hast du 1 Kurs."},
+		{"en current semester", "en-US", semester(3, 6), "", "You have 6 courses in semester 3."},
+		{"en-GB one course", "en-GB", semester(2, 1), "", "You have 1 course in semester 2."},
+		{"de no active course", "de-DE", `{"currentSemester":null}`, "",
+			"Du hast gerade keinen aktiven Kurs. Wähle in StudyAtrium die Kurse aus, die du belegst."},
+		{"en no active course", "en-US", `{"currentSemester":null}`, "",
+			"You don't have any active courses right now. Choose the courses you're taking in StudyAtrium."},
+		{"an empty semester is no active course", "en-US", semester(2, 0), "",
+			"You don't have any active courses right now. Choose the courses you're taking in StudyAtrium."},
+		{"de older server: the program's modules", "de-DE", `{"hours":{"week":1}}`, `[{"id":1},{"id":2}]`,
+			"Dein Studiengang hat 2 Module."},
+		{"en older server: the program's modules", "en-GB", `{}`, `[{"id":1}]`, "Your study program has 1 module."},
+		{"older server without courses", "de-DE", `{}`, `[]`, "Du hast aktuell keine Kurse in StudyAtrium angelegt."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			server := newServer(map[string]reply{"/api/courses": ok(tc.body)})
+			replies := map[string]reply{"/api/metrics/summary": ok(tc.summary)}
+			if tc.courses != "" {
+				replies["/api/courses"] = ok(tc.courses)
+			}
+			server := newServer(replies)
 			got := run(t, intent("CoursesIntent", tc.locale, nil), server)
 			follow := followEN
 			if strings.HasPrefix(tc.locale, "de") {
@@ -121,10 +221,29 @@ func TestCourses(t *testing.T) {
 			if got.Reprompt != follow || got.EndSession || got.Outcome != ports.OutcomeAnswer {
 				t.Errorf("session not kept open as an answer: %+v", got)
 			}
-			if c := server.first(); c.method != "GET" || c.path != "/api/courses" || len(c.query) != 0 {
-				t.Errorf("call = %+v", c)
+			want := []string{"/api/metrics/summary"}
+			if tc.courses != "" {
+				want = append(want, "/api/courses")
+			}
+			if p := server.paths(); !slices.Equal(p, want) {
+				t.Errorf("paths = %v, want %v", p, want)
+			}
+			if q := server.first().query; len(q) != 0 {
+				t.Errorf("summary query = %v, want none (the active program)", q)
 			}
 		})
+	}
+}
+
+func TestCoursesMalformedSemester(t *testing.T) {
+	for _, body := range []string{
+		`{"currentSemester":{"courseCount":2}}`, `{"currentSemester":{"number":0,"courseCount":2}}`,
+		`{"currentSemester":{"number":2}}`, `{"currentSemester":"x"}`, `{"currentSemester":{"number":2,"courseCount":-1}}`,
+	} {
+		got := run(t, intent("CoursesIntent", "en-US", nil), newServer(map[string]reply{"/api/metrics/summary": ok(body)}))
+		if got.Outcome != ports.OutcomeUnavailable {
+			t.Errorf("%s: outcome %q, speech %q", body, got.Outcome, got.Speech)
+		}
 	}
 }
 
@@ -159,9 +278,9 @@ func TestRecentSessions(t *testing.T) {
 			"In den letzten sieben Tagen hattest du 3 Lernsessions, zuletzt in: Analysis, Lineare Algebra, Statistik."},
 		{"none", "de-DE", `[]`, "Du hast in den letzten sieben Tagen keine Lernsessions gehabt."},
 		{"single without a name", "de-DE", `[{"courseName":null}]`, "In den letzten sieben Tagen hattest du 1 Lernsession."},
-		{"only the first five count for names", "en-US",
-			`[{"courseName":"A"},{"courseName":"B"},{"courseName":"C"},{"courseName":"D"},{"courseName":"E"},{"courseName":"F"}]`,
-			"In the last seven days you've had 6 study sessions, most recently in: A, B, C, D, E."},
+		{"distinct names, three at most", "en-US",
+			`[{"courseName":"A"},{"courseName":"B"},{"courseName":"A"},{},{"courseName":"C"},{"courseName":"D"}]`,
+			"In the last seven days you've had 6 study sessions, most recently in: A, B, C."},
 		{"en none", "en-GB", `[]`, "You haven't had any study sessions in the last seven days."},
 	}
 	for _, tc := range tests {
@@ -393,9 +512,9 @@ func TestUnavailableNoticeAndLinkNotice(t *testing.T) {
 
 func TestEnGBIsEnglish(t *testing.T) {
 	// The old skill answered every locale but de-DE and en-US in German.
-	server := newServer(map[string]reply{"/api/courses": ok(`[{}]`)})
+	server := newServer(map[string]reply{"/api/metrics/summary": ok(`{"currentSemester":{"number":4,"courseCount":1}}`)})
 	got := run(t, intent("CoursesIntent", "en-GB", nil), server)
-	if want := answerOf("You currently have 1 course in StudyAtrium.", followEN); got.Speech != want {
+	if want := answerOf("You have 1 course in semester 4.", followEN); got.Speech != want {
 		t.Errorf("speech = %q, want %q", got.Speech, want)
 	}
 }

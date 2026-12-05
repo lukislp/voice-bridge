@@ -3,6 +3,7 @@ package studyatrium
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // closeMatchCutoff is the minimum similarity of a fuzzy program name match, for the whole name
@@ -55,9 +56,11 @@ func nameWords(s string) []string {
 // order, and the first program that matches a step wins:
 //
 //  1. the same words;
-//  2. one contains the other, with or without spaces ("KI Informatik" for "Informatik",
-//     "wirtschafts informatik" for "Wirtschaftsinformatik"); of several, the closest;
-//  3. the query is the initials of the name ("KI" for "Künstliche Intelligenz");
+//  2. the query is the initials of the name ("KI" for "Künstliche Intelligenz"), before any
+//     containment: "ki" is also inside "Musikinformatik";
+//  3. one contains the other, with or without spaces ("KI Informatik" for "Informatik",
+//     "wirtschafts informatik" for "Wirtschaftsinformatik"), the contained part at least
+//     minContained letters long; of several, the closest;
 //  4. the closest whole name by similarity, at least closeMatchCutoff: one dropped letter
 //     ("applied artifical intelligence") fails every substring check;
 //  5. the name whose words are each close to a spoken word, on average at least
@@ -80,6 +83,11 @@ func findProgramByName(programs []object, query string) object {
 			return programs[i]
 		}
 	}
+	for i := range programs {
+		if len(words[i]) >= 2 && initials(words[i]) == qj {
+			return programs[i]
+		}
+	}
 	// Of several names in a containment, the one closest to the query: "wirtschafts informatik"
 	// contains "Informatik" but means "Wirtschaftsinformatik".
 	best, bestScore := -1, 0.0
@@ -94,11 +102,6 @@ func findProgramByName(programs []object, query string) object {
 	}
 	if best >= 0 {
 		return programs[best]
-	}
-	for i := range programs {
-		if len(words[i]) >= 2 && initials(words[i]) == qj {
-			return programs[i]
-		}
 	}
 	if i, ok := closeMatch(qs, spaced, closeMatchCutoff); ok {
 		return programs[i]
@@ -115,9 +118,17 @@ func findProgramByName(programs []object, query string) object {
 	return nil
 }
 
-// contains reports whether one of two non-empty strings contains the other.
+// minContained is the shortest part one name may contain of the other: a one or two letter
+// query ("a", "in") is inside almost every name and would match one at random.
+const minContained = 3
+
+// contains reports whether one of two strings contains the other, the contained one at least
+// minContained letters long.
 func contains(a, b string) bool {
-	return a != "" && b != "" && (strings.Contains(a, b) || strings.Contains(b, a))
+	if utf8.RuneCountInString(a) < utf8.RuneCountInString(b) {
+		a, b = b, a
+	}
+	return utf8.RuneCountInString(b) >= minContained && strings.Contains(a, b)
 }
 
 // initials joins the first letters of words.
