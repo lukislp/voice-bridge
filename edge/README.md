@@ -39,7 +39,8 @@ with `Allow`. Methods follow ADR section 6.
 
 Every route is counted per client by a Workers Rate Limiting binding. A client is an IPv4 address or,
 for IPv6, its /64 prefix (`src/core/client-address.ts`); an IPv4-mapped IPv6 address counts as the IPv4
-address it carries. The limits are written once in `src/core/limits.ts` (`LIMIT_POLICY`); `wrangler.json` declares the same numbers and a test fails if the two differ.
+address it carries. The limits are written once in `src/core/limits.ts` (`LIMIT_POLICY`); `wrangler.json`
+declares the same numbers and a test fails if the two differ.
 
 | Limiter | Routes | Limit |
 | --- | --- | --- |
