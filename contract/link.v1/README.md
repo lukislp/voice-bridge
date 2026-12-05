@@ -275,8 +275,9 @@ exactly these calls; a call outside the scopes answers `403`.
 
 **List limits.** The note and session lists are unbounded on the server, and the bridge reads at most
 256 KiB of an answer (section 8), so the three list calls ask for small answers with StudyAtrium's
-opt-in list parameters (from the StudyAtrium release with lukislp/studylife#718): `limit=N` keeps the first N elements and adds the
-header `X-Total-Count` with the number that matched before the limit (`limit=0`: only the count),
+opt-in list parameters (from the StudyAtrium release with lukislp/studylife#718): `limit=N` keeps the
+first N elements and adds the header `X-Total-Count` with the number that matched before the limit
+(`limit=0`: only the count),
 `content=false` leaves each note's `content` empty, `from=` keeps the sessions that start at or after
 that naive local time, in start order. The parameters need no scope of their own. A server without
 them ignores them and sends the whole list: the skill then counts the array and finds the next
