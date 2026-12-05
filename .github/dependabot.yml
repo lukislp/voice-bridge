@@ -1,4 +1,7 @@
-# Daily Dependabot updates: GitHub Actions, npm (edge), Terraform/OpenTofu (infra) and Go modules. Commit prefixes follow Conventional Commits.
+# Daily Dependabot updates: GitHub Actions, npm (edge), Terraform/OpenTofu (infra), Go modules and the pip
+# requirements of the REUSE check. Commit prefixes follow Conventional Commits. Not covered by any updater (Dependabot
+# cannot read them): the tool versions in workflow env blocks and the Lambda Web Adapter layer version, see
+# CONTRIBUTING.md, section "Pinned versions Dependabot does not update".
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -87,3 +90,15 @@ updates:
       go-modules:
         patterns:
           - "*"
+  # tools/reuse-requirements.txt: the hash-pinned REUSE tool that runs in CI. Dependabot refreshes the pins and hashes.
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: daily
+    commit-message:
+      prefix: "fix(deps)"
+    reviewers:
+      - "lukislp"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3

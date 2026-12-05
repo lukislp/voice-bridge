@@ -16,8 +16,13 @@ modules:
     # Merge a pull request GitHub refuses to arm because it is already mergeable (merge verb):
     # only that case, bound to the approved head, never an admin merge.
     merge-ready: true
-    # Dependency names (exact, case-insensitive) that are never approved or armed.
-    exclude: []
+    # Dependency names (exact, case-insensitive) that are never approved or armed. A grouped pull request is
+    # skipped as a whole when one member is listed, so the opentofu and edge-npm groups that carry one of
+    # these go to a person. These run with credentials later: the AWS provider is applied by the deploy role,
+    # wrangler runs on the owner's machine with the Cloudflare token. A new provider belongs in this list.
+    exclude:
+      - hashicorp/aws
+      - wrangler
   # Tags and publishes a release from the Conventional Commits on the default branch (see
   # docs/modules/release.md in lukislp/lktec-bot).
   release:

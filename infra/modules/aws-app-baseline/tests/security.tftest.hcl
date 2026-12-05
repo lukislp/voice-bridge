@@ -575,8 +575,12 @@ run "rotation_role_trust_is_pinned_to_repository_id_owner_id_audience_and_enviro
     error_message = "The rotation trust must pin the immutable subject (owner id, repository id, environment rotation-APP) and the audience."
   }
   assert {
-    condition     = toset(keys(jsondecode(aws_iam_role.rotate["example-app"].assume_role_policy).Statement[0].Condition)) == toset(["StringEquals"]) && toset(keys(jsondecode(aws_iam_role.rotate["example-app"].assume_role_policy).Statement[0].Condition.StringEquals)) == toset(["token.actions.githubusercontent.com:sub", "token.actions.githubusercontent.com:aud"])
-    error_message = "The rotation trust must hold exactly the subject and audience conditions, compared with StringEquals."
+    condition     = toset(keys(jsondecode(aws_iam_role.rotate["example-app"].assume_role_policy).Statement[0].Condition)) == toset(["StringEquals"]) && toset(keys(jsondecode(aws_iam_role.rotate["example-app"].assume_role_policy).Statement[0].Condition.StringEquals)) == toset(["token.actions.githubusercontent.com:sub", "token.actions.githubusercontent.com:aud", "token.actions.githubusercontent.com:job_workflow_ref"])
+    error_message = "The rotation trust must hold exactly the subject, audience and workflow conditions, compared with StringEquals."
+  }
+  assert {
+    condition     = jsondecode(aws_iam_role.rotate["example-app"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "example-owner/example-repo/.github/workflows/rotate-keys.yml@refs/heads/main"
+    error_message = "Only the rotation workflow file on main may assume a rotation role."
   }
   assert {
     condition = (
@@ -641,8 +645,8 @@ run "rotation_role_cannot_read_key_values" {
   assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement : flatten([s.Action]) if s.Effect == "Allow" && startswith(s.Sid, "StageAndRetire")
-    ])) == toset(["ssm:PutParameter", "ssm:DeleteParameter", "ssm:AddTagsToResource"])
-    error_message = "Key parameters may be written, tagged and deleted, nothing else."
+    ])) == toset(["ssm:PutParameter", "ssm:DeleteParameter"])
+    error_message = "Key parameters may be written and deleted, nothing else."
   }
 }
 
@@ -707,7 +711,7 @@ run "rotation_role_cannot_touch_the_client_secret_path" {
   }
 }
 
-run "rotation_role_reads_access_keys_of_the_edge_user_only" {
+run "rotation_role_holds_no_iam_lambda_or_access_key_right" {
   command = apply
 
   variables {
@@ -715,35 +719,17 @@ run "rotation_role_reads_access_keys_of_the_edge_user_only" {
   }
 
   assert {
-    condition = anytrue([
-      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
-      s.Effect == "Allow" && s.Sid == "EdgeUserKeysReadOnly"
-      && s.Resource == "arn:aws:iam::123456789012:user/voice-bridge-example-app-edge"
-      && toset(s.Action) == toset(["iam:ListAccessKeys", "iam:GetAccessKeyLastUsed"])
-    ])
-    error_message = "Only the read-only access key actions may be allowed, on exactly the one edge user."
-  }
-  assert {
     condition = !anytrue([
       for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
-      s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : contains(["iam:CreateAccessKey", "iam:UpdateAccessKey", "iam:DeleteAccessKey"], a)])
+      s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "iam:") || startswith(a, "lambda:")])
     ])
-    error_message = "The rotation role must not create, change or delete access keys: the tool does not rotate the edge credential."
+    error_message = "The rotation tool calls SSM and SNS only: no Allow may name an iam or lambda action (access keys, identities, policies, function URLs)."
   }
   assert {
-    condition = alltrue([
-      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
-      s.Resource == "arn:aws:iam::123456789012:user/voice-bridge-example-app-edge"
-      if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : startswith(a, "iam:")])
-    ])
-    error_message = "Every iam action must be limited to the edge user."
-  }
-  assert {
-    condition = !anytrue([
-      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
-      s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : contains(["iam:CreateUser", "iam:PutUserPolicy", "iam:AttachUserPolicy", "iam:CreateRole", "iam:PassRole", "iam:UpdateAssumeRolePolicy"], a)])
-    ])
-    error_message = "The rotation role must not be able to change identities or policies."
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement : flatten([s.Action]) if s.Effect == "Allow"
+    ])) == toset(["ssm:DescribeParameters", "ssm:PutParameter", "ssm:DeleteParameter", "sns:Publish"])
+    error_message = "The rotation role may allow exactly the four calls the tool makes."
   }
 }
 
@@ -760,14 +746,6 @@ run "rotation_role_other_permissions_are_the_adr_minimum" {
       s.Sid == "Alert" && s.Action == ["sns:Publish"] && s.Resource == "arn:aws:sns:eu-west-1:123456789012:voice-bridge-example-app-alarms"
     ])
     error_message = "Alerts may be published to the one alarm topic of the app only."
-  }
-  assert {
-    condition = anytrue([
-      for s in jsondecode(aws_iam_role_policy.rotate["example-app"].policy).Statement :
-      s.Sid == "ReadFunctionUrls" && s.Action == ["lambda:GetFunctionUrlConfig"]
-      && s.Resource == "arn:aws:lambda:eu-west-1:123456789012:function:voice-bridge-example-app-*"
-    ])
-    error_message = "Only the function URL configuration of the app's functions may be read."
   }
   assert {
     condition = alltrue([
@@ -1036,5 +1014,45 @@ run "deploy_role_cannot_modify_the_plan_role" {
       && alltrue([for a in ["iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:UpdateAssumeRolePolicy", "iam:UpdateRole", "iam:DeleteRole", "iam:TagRole", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary"] : contains(flatten([s.Action]), a)])
     ])
     error_message = "The deploy role must be explicitly denied every IAM mutation of the plan role: the guard that proves a plan harmless must not be editable by the role that applies."
+  }
+}
+
+run "deploy_role_state_access_stays_below_live_and_never_reaches_the_bootstrap_state" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Allow" && s.Sid == "StateObjects" && s.Resource == "arn:aws:s3:::example-state-bucket/live/*"
+      && toset(s.Action) == toset(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"])
+    ])
+    error_message = "The deploy role may read, write and delete state objects under live/ only (the lock object included), never the bootstrap state."
+  }
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Allow" && anytrue([for r in flatten([s.Resource]) : r == "arn:aws:s3:::example-state-bucket/*"])
+    ])
+    error_message = "No Allow of the deploy role may cover the whole state bucket."
+  }
+}
+
+run "deploy_role_cannot_change_a_trust_policy_and_passes_roles_to_lambda_only" {
+  command = apply
+
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Allow" && contains(flatten([s.Action]), "iam:UpdateAssumeRolePolicy")
+    ])
+    error_message = "iam:UpdateAssumeRolePolicy carries no boundary condition key, so it cannot be granted safely: no Allow may name it."
+  }
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy.policy).Statement :
+      s.Effect == "Allow" && s.Action == ["iam:PassRole"] && s.Resource == "arn:aws:iam::123456789012:role/voice-bridge-*"
+      && s.Condition.StringEquals["iam:PassedToService"] == "lambda.amazonaws.com"
+    ])
+    error_message = "iam:PassRole must be limited to roles of the prefix and to the Lambda service."
   }
 }

@@ -17,8 +17,18 @@ function checkSection(section, label, problems) {
   if (section.logpush !== undefined && section.logpush !== false) {
     problems.push(`${label}logpush must be false`);
   }
-  if (section.tail_consumers !== undefined) {
-    problems.push(`${label}tail_consumers must not be set`);
+  // Both spellings: a tail consumer receives every log line and exception of the Worker.
+  for (const key of ["tail_consumers", "streaming_tail_consumers"]) {
+    if (section[key] !== undefined) {
+      problems.push(`${label}${key} must not be set`);
+    }
+  }
+  // Not inherited on every path, so an environment must not switch an address on either. Leaving the key out
+  // is fine in a section below the top level; the top level states both explicitly (checked once, below).
+  for (const key of ["workers_dev", "preview_urls"]) {
+    if (section[key] !== undefined && section[key] !== false) {
+      problems.push(`${label}${key} must be false`);
+    }
   }
 }
 

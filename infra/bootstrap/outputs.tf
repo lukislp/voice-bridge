@@ -9,7 +9,7 @@ output "plan_role_arn" {
 }
 
 output "state_bucket" {
-  description = "Set as the environment variable TF_STATE_BUCKET."
+  description = "Set as the repository variable TF_STATE_BUCKET."
   value       = module.baseline.state_bucket
 }
 
@@ -19,6 +19,6 @@ output "oidc_provider_arn" {
 }
 
 output "rotation_role_arns" {
-  description = "Set each as the environment variable AWS_ROTATION_ROLE_ARN of the GitHub environment rotation-APP."
+  description = "Set each as the environment secret AWS_ROTATION_ROLE_ARN of the GitHub environment rotation-APP."
   value       = module.baseline.rotation_role_arns
 }
