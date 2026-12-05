@@ -37,7 +37,7 @@ with `Allow`. Methods follow ADR section 6.
 
 ## Rate limits and the WAF rule
 
-Every route is counted per client address by a Workers Rate Limiting binding. The limits are written once in
+Every route is counted per client by a Workers Rate Limiting binding. A client is an IPv4 address or, for IPv6, its /64 prefix (`src/core/client-address.ts`); an IPv4-mapped IPv6 address counts as the IPv4 address it carries. The limits are written once in
 `src/core/limits.ts` (`LIMIT_POLICY`); `wrangler.json` declares the same numbers and a test fails if the two differ.
 
 | Limiter | Routes | Limit |
@@ -71,8 +71,8 @@ the dashboard. Its expression is in [the runbook](../docs/ops/cloudflare-setup.m
   Worker does not look at the values. More than 8192 characters is 414.
 - The token route answers 503 itself when the function does not answer within 4.3 s (Amazon allows 4.5 s). There
   is no second attempt for any route: the Worker cannot know whether the function already ran.
-- A platform answer of the function URL (a refused signature, a throttle: it carries `x-amzn-errortype`) and a
-  `502`, `503` or `504` without the marker `X-VB-Origin: link` become the Worker's own 503, so no AWS text
+- A platform answer of the function URL (a refused signature, a throttle: it carries `x-amzn-errortype`) and
+  any answer, of any status, without the marker `X-VB-Origin: link` become the Worker's own 503, so no AWS text
   reaches a browser. The token route then answers JSON `{"error":"temporarily_unavailable"}`; other routes a
   short plain text.
 - The link function sets `X-VB-Origin: link` on every answer it writes itself. Such an answer passes through
@@ -84,6 +84,9 @@ the dashboard. Its expression is in [the runbook](../docs/ops/cloudflare-setup.m
   `www-authenticate`, `content-security-policy`, `referrer-policy`, `x-content-type-options`, `x-frame-options`,
   `permissions-policy`, `content-language`, plus the binding `Set-Cookie` described below.
   Without a `cache-control` from the function, everything but `/static/*` gets `no-store`.
+- Every answer of the Worker, its own refusals and the function's pages alike, carries
+  `Strict-Transport-Security: max-age=31536000` (no `includeSubDomains`, no `preload`). The Worker sets it itself
+  and ignores any value from the function; the link pages are the only HTML, so this is the one place it belongs.
 
 ## Headers: what the function receives
 

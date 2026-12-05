@@ -92,7 +92,7 @@ describe("worker entry with the real bindings", () => {
     const seen: Request[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       seen.push(input as Request);
-      return Promise.resolve(new Response("<p>x</p>", { headers: { "content-type": "text/html" } }));
+      return Promise.resolve(new Response("<p>x</p>", { headers: { "content-type": "text/html", "x-vb-origin": "link" } }));
     });
     const incoming = new Request(`https://${HOST}/oauth/token?leak=1`, {
       method: "POST",
@@ -127,7 +127,7 @@ describe("worker entry with the real bindings", () => {
   });
 
   it("limits POST /oauth/authorize per IP through the real rate limiting binding", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(new Response("<p>x</p>")));
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(new Response("<p>x</p>", { headers: { "x-vb-origin": "link" } })));
     const statuses: number[] = [];
     const bindings = envWith();
     const form = (address: string): Request =>
@@ -151,7 +151,7 @@ describe("signing a request to the function URL", () => {
       credentials: { accessKeyId: TEST_ACCESS_KEY_ID, secretAccessKey: TEST_SECRET_ACCESS_KEY },
       fetchImpl: (input) => {
         sent.push(input);
-        return Promise.resolve(new Response("ok"));
+        return Promise.resolve(new Response("ok", { headers: { "x-vb-origin": "link" } }));
       },
       now: () => new Date("2026-12-03T10:00:00Z"),
     });
@@ -176,7 +176,7 @@ describe("signing a request to the function URL", () => {
       credentials: { accessKeyId: TEST_ACCESS_KEY_ID, secretAccessKey: TEST_SECRET_ACCESS_KEY },
       fetchImpl: (input) => {
         sent.push(input);
-        return Promise.resolve(new Response(null, { status: 302, headers: { location: "https://x.example/" } }));
+        return Promise.resolve(new Response(null, { status: 302, headers: { location: "https://x.example/", "x-vb-origin": "link" } }));
       },
       now: () => new Date("2026-12-03T10:00:00Z"),
     });
