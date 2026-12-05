@@ -84,6 +84,7 @@ Dependabot cannot read these, so a person bumps them (check the tools' release p
 
 The `hashicorp/aws` provider and `wrangler` are never auto-merged (`.github/lktec-bot.yml`): they run with
 credentials later, so a person reviews each update.
+
 ## Developer Certificate of Origin
 
 By contributing you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/):

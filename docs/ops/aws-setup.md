@@ -477,7 +477,6 @@ Steps, in this order. Do them after the first key set of each type exists (secti
    gh variable set ROTATION_APPS --body '["studyatrium"]'
    ```
 
-
    Do **not** set `ROTATION_SCHEDULE_ENABLED` yet: without it the daily schedule does nothing.
 3. **Dry run.** Actions, `Rotate keys`, Run workflow from `main` with the defaults (`dry_run` on, `force` none). The job
    summary lists the kids it found and what it would do, with no value. A first install shows `not due` for both types.
