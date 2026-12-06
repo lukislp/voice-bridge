@@ -1,1 +1,22 @@
-* @lukislp
+# Code owners. Only the paths below need the owner's review; together with the ruleset rule
+# "Require review from Code Owners" a change to them cannot reach main through an approval of
+# the lktec-bot App alone (audit 2026-12-05, finding I1). Everything else keeps the normal
+# review rule, so routine dependency updates still merge automatically.
+#
+# What is listed: whatever runs with credentials or decides what gets deployed.
+
+# Workflows, the bot configuration, Dependabot and this file
+/.github/ @lukislp
+
+# Deployment and rotation tools that run with AWS credentials
+/tools/ @lukislp
+
+# OpenTofu: roles, policies, functions, alarms
+/infra/ @lukislp
+
+# Go module dependencies (the Lambda is built from them)
+/go.mod @lukislp
+/go.sum @lukislp
+
+# Worker configuration template (routes, bindings, limits)
+/edge/wrangler.json @lukislp
