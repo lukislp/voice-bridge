@@ -152,8 +152,9 @@ Notes:
 ## 5. Rate limits, and a Cloudflare rate limiting rule as a second layer (optional)
 
 The Worker counts every route per client address with the Workers Rate Limiting binding. Counters are keyed by a
-keyed hash of the limiter name and the address, never a raw address. The approved limits, which are the template in
-`edge/wrangler.json` and `LIMIT_POLICY` in `edge/src/core/limits.ts`:
+keyed hash of the limiter name and the counting unit of the address (the IPv4 address or the IPv6 /64 prefix, from the
+release that includes #39; earlier releases use the full address), never a raw address. The approved limits, which are
+the template in `edge/wrangler.json` and `LIMIT_POLICY` in `edge/src/core/limits.ts`:
 
 | Route | Limiter (binding) | Limit |
 | --- | --- | --- |
