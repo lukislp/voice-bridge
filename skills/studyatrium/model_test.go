@@ -444,6 +444,7 @@ func TestSkillManifest(t *testing.T) {
 			PrivacyAndCompliance struct {
 				Locales map[string]struct {
 					PrivacyPolicyURL string `json:"privacyPolicyUrl"`
+					TermsOfUseURL    string `json:"termsOfUseUrl"`
 				} `json:"locales"`
 			} `json:"privacyAndCompliance"`
 			APIs struct {
@@ -471,8 +472,13 @@ func TestSkillManifest(t *testing.T) {
 		// The console requires both icons: PNG, 108x108 and 512x512.
 		checkIcon(t, l, info.SmallIconURI, 108)
 		checkIcon(t, l, info.LargeIconURI, 512)
-		if u := m.Manifest.PrivacyAndCompliance.Locales[l].PrivacyPolicyURL; !strings.HasPrefix(u, "https://") {
-			t.Errorf("%s: privacy policy URL %q is not https", l, u)
+		pc := m.Manifest.PrivacyAndCompliance.Locales[l]
+		if !strings.HasPrefix(pc.PrivacyPolicyURL, "https://") {
+			t.Errorf("%s: privacy policy URL %q is not https", l, pc.PrivacyPolicyURL)
+		}
+		// The terms of use live next to the privacy policy, in the locale's language.
+		if want := pc.PrivacyPolicyURL + "terms/"; pc.TermsOfUseURL != want {
+			t.Errorf("%s: terms of use URL %q, want %q", l, pc.TermsOfUseURL, want)
 		}
 	}
 	if len(locales) != len(modelLocales) {

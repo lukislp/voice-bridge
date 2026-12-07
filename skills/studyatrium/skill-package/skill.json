@@ -58,9 +58,18 @@
     },
     "privacyAndCompliance": {
       "locales": {
-        "de-DE": { "privacyPolicyUrl": "https://legal.lktec.org/studyatrium/" },
-        "en-US": { "privacyPolicyUrl": "https://legal.lktec.org/en/studyatrium/" },
-        "en-GB": { "privacyPolicyUrl": "https://legal.lktec.org/en/studyatrium/" }
+        "de-DE": {
+          "privacyPolicyUrl": "https://legal.lktec.org/studyatrium/",
+          "termsOfUseUrl": "https://legal.lktec.org/studyatrium/terms/"
+        },
+        "en-US": {
+          "privacyPolicyUrl": "https://legal.lktec.org/en/studyatrium/",
+          "termsOfUseUrl": "https://legal.lktec.org/en/studyatrium/terms/"
+        },
+        "en-GB": {
+          "privacyPolicyUrl": "https://legal.lktec.org/en/studyatrium/",
+          "termsOfUseUrl": "https://legal.lktec.org/en/studyatrium/terms/"
+        }
       },
       "allowsPurchases": false,
       "usesPersonalInfo": true,
