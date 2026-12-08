@@ -125,7 +125,7 @@ are open work or open decisions, not claims; the privacy text must not state the
   content except for the two named in B2.
 - **G3 (closed 2026-12-03): the server side of `Alexa__Enabled=false`.** ADR 0001, section 14 says a server with the
   switch off answers `404` for the OAuth client and refuses existing keys with `401`, keeping them. This lives in
-  lukislp/studylife (PR 685), outside this repository's check, and is pinned there by the tests
+  lukislp/studyatrium (PR 685), outside this repository's check, and is pinned there by the tests
   AlexaBuiltInClientTests.AnExistingKeyOfTheClient_IsRefused, NoNewLink_IsPossible,
   TheClientIsGone_ForTheBridgesProbe_AndForSignedInUsers and TheUserCanStillListAndRevokeTheirKeys. B11 covers what
   the bridge does with those answers. The privacy policy states both since version 1.11.
