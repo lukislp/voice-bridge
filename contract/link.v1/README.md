@@ -4,12 +4,12 @@ What a server must offer so that a voice-bridge skill can link to it and call it
 source is [ADR 0001](../../docs/adr/0001-voice-bridge-architecture-and-contract.md) (accepted
 2026-12-02); where this text and the ADR disagree, the ADR wins. The details the ADR left to phase 1
 are settled here, against the bridge's code (`internal/core/linkv1.go`, `internal/linking`,
-`skills/studyatrium`) and the StudyAtrium server (`lukislp/studylife`, PR 685). Section 12 lists how
+`skills/studyatrium`) and the StudyAtrium server (`lukislp/studyatrium`, PR 685). Section 12 lists how
 each point was settled.
 
 The words MUST, MUST NOT and MAY are meant in the sense of RFC 2119.
 
-The first server that implements this contract is StudyAtrium (`lukislp/studylife`). The contract is
+The first server that implements this contract is StudyAtrium (`lukislp/studyatrium`). The contract is
 written for any server: the StudyAtrium values are given as the example, and a skill of another app
 would name its own client id and paths in its profile (ADR 0001, section 3).
 
@@ -141,7 +141,7 @@ the number of linked clients is not limited. Every key is listed on the server (
 Connected services) with its creation date and can be revoked one by one.
 
 This differs from the other dynamic OAuth clients of the StudyAtrium server, where re-consenting
-supersedes the previous key. StudyAtrium implements it for the built-in client (`lukislp/studylife`,
+supersedes the previous key. StudyAtrium implements it for the built-in client (`lukislp/studyatrium`,
 PR 685): the key row is written only when the assertion is redeemed at the exchange.
 
 ## 5. Connect and exchange
@@ -275,7 +275,7 @@ exactly these calls; a call outside the scopes answers `403`.
 
 **List limits.** The note and session lists are unbounded on the server, and the bridge reads at most
 256 KiB of an answer (section 8), so the three list calls ask for small answers with StudyAtrium's
-opt-in list parameters (from the StudyAtrium release with lukislp/studylife#718): `limit=N` keeps the
+opt-in list parameters (from the StudyAtrium release with lukislp/studyatrium#718): `limit=N` keeps the
 first N elements and adds the header `X-Total-Count` with the number that matched before the limit
 (`limit=0`: only the count),
 `content=false` leaves each note's `content` empty, `from=` keeps the sessions that start at or after
@@ -446,7 +446,7 @@ server; none changes a decision of the ADR.
 ## Server implementation
 
 What a server needs for this contract, per ADR 0001, section 14. StudyAtrium has all of it
-(`lukislp/studylife`, PR 685):
+(`lukislp/studyatrium`, PR 685):
 
 - The `Alexa__Enabled` option (default `true`) and the built-in client `studyatrium-alexa`.
 - Several keys per link for this client, listed and revocable one by one.

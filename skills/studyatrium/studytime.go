@@ -81,7 +81,7 @@ func (e *env) studiedHours(id string) (float64, error) {
 	case texts.PeriodLastMonth:
 		// The summary's month is the calendar month of its now, so asked as of the last second
 		// of the previous month it covers that month. From the StudyAtrium release with
-		// lukislp/studylife#711 the month ends there for an explicit now; an older server also
+		// lukislp/studyatrium#711 the month ends there for an explicit now; an older server also
 		// counts sessions of the current month that the timer completed. The summary's own
 		// previous-month figure (monthComparison) is no way out: it only covers the days up to
 		// today's day number.
