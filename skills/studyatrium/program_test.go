@@ -37,13 +37,22 @@ func TestProgramProgress(t *testing.T) {
 			wantPaths: []string{"/api/studyprograms", "/api/metrics/summary"}, wantProgram: "7",
 		},
 		{
-			name: "built-in program is program 0", locale: "de-DE", query: "applied artifical intelligence",
+			name: "a program without an id (older server) asks for the active program", locale: "de-DE", query: "applied artifical intelligence",
 			replies: map[string]reply{
 				"/api/studyprograms":   ok(programs),
 				"/api/metrics/summary": ok(`{"program":{"id":null,"name":"Applied Artificial Intelligence"},"ects":{"earned":15,"total":180}}`),
 			},
 			want:      "Du hast 15 von 180 ECTS in Applied Artificial Intelligence abgeschlossen.",
-			wantPaths: []string{"/api/studyprograms", "/api/metrics/summary"}, wantProgram: "0",
+			wantPaths: []string{"/api/studyprograms", "/api/metrics/summary"}, wantProgram: "",
+		},
+		{
+			name: "the former built-in program has a numeric id since 5.0.0", locale: "de-DE", query: "applied",
+			replies: map[string]reply{
+				"/api/studyprograms":   ok(`[{"id":100001,"name":"Applied Artificial Intelligence","isBuiltIn":false},{"id":42,"name":"Informatik B.Sc."}]`),
+				"/api/metrics/summary": ok(`{"program":{"id":100001,"name":"Applied Artificial Intelligence"},"ects":{"earned":15,"total":180}}`),
+			},
+			want:      "Du hast 15 von 180 ECTS in Applied Artificial Intelligence abgeschlossen.",
+			wantPaths: []string{"/api/studyprograms", "/api/metrics/summary"}, wantProgram: "100001",
 		},
 		{
 			name: "no name answers for the active program", locale: "de-DE", query: "",
@@ -257,7 +266,7 @@ func TestProgramParam(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		{nil, "0", true},
+		{nil, "", true}, // no parameter: program=0 resolves to no program since 5.0.0
 		{float64(42), "42", true},
 		{" 7 ", "7", true},
 		{"abc", "", false},
