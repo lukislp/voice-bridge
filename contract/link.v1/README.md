@@ -264,7 +264,7 @@ exactly these calls:
 | `NextSessionIntent` | none | `GET /api/sessions?from=<now, rounded up to the next second>&limit=1` |
 | `CourseGoalsIntent` | none | `GET /api/coursegoals` |
 | `StudyProgramsIntent` | none | `GET /api/studyprograms` |
-| `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (`0` for the built-in program); without one: `GET /api/metrics/summary` (the active program) |
+| `ProgramProgressIntent` | `ProgramName` (optional) | with a name: `GET /api/studyprograms`, then `GET /api/metrics/summary?program=<id>` (no parameter for a program the list gives without an id, an older server's built-in program; `program=0` is not used, it resolves to no program since StudyAtrium 5.0.0); without one: `GET /api/metrics/summary` (the active program) |
 | `SearchNotesIntent` | `SearchQuery` | `GET /api/notes/search?q=<query>&limit=5&content=false` |
 | `NotesOverviewIntent` | none | `GET /api/notes?limit=0`; an empty answer without `X-Total-Count`: then `GET /api/notes` |
 | `CreateNoteIntent` | `NoteContent` | `POST /api/notes` (the only write) |
@@ -298,11 +298,11 @@ array or object (a list endpoint answers an array; elements that are not objects
 
 | Call | Members the skill reads |
 | --- | --- |
-| `GET /api/courses` | the number of elements (the program's modules, on a server without `currentSemester`); `id` (the active program's courses for a day's study time) |
+| `GET /api/courses` | the number of elements without `archivedAt` set (the program's modules, on a server without `currentSemester`); `id` (the active program's courses for a day's study time) |
 | `GET /api/timerstate` | `isRunning`, `isBreak` |
 | `GET /api/sessions/history`, `GET /api/sessions` | `startTime`, `endTime` (history only), `courseName` (optional); for a day's study time also `courseId`, `isCompleted`; times are the server's naive local times |
 | `GET /api/coursegoals` | `completedAt` |
-| `GET /api/studyprograms` | `id` (absent for the built-in program), `name` |
+| `GET /api/studyprograms` | `id` (always set since StudyAtrium 5.0.0, which has no built-in program; absent only for an older server's built-in program), `name` |
 | `GET /api/metrics/summary(?program=)` | `ects.earned`, `ects.total`, `program.name` |
 | `GET /api/metrics/summary(?now=)` | `hours.today` (optional: absent on older servers, then the skill counts the day), `hours.week`, `hours.month`, `weeklyReport.hours` (studied hours of the active program; another missing number is a failure); `currentSemester` (`null`, or `number` and `courseCount`; absent on older servers) |
 | `GET /api/notes/search?q=&limit=&content=`, `GET /api/notes?limit=` | the header `X-Total-Count` (a count of at least the number of elements; anything else is a failure), else the number of elements (see "List limits" for an answer without the header); `title` of the first five hits of a search |

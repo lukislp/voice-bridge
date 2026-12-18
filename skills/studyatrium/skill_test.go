@@ -201,6 +201,12 @@ func TestCourses(t *testing.T) {
 		{"de older server: the program's modules", "de-DE", `{"hours":{"week":1}}`, `[{"id":1},{"id":2}]`,
 			"Dein Studiengang hat 2 Module."},
 		{"en older server: the program's modules", "en-GB", `{}`, `[{"id":1}]`, "Your study program has 1 module."},
+		{"archived courses are not counted as modules", "en-GB", `{}`,
+			`[{"id":100001,"archivedAt":"2026-12-01T10:00:00"},{"id":2,"archivedAt":null},{"id":3}]`,
+			"Your study program has 2 modules."},
+		{"only archived courses is no courses", "de-DE", `{}`,
+			`[{"id":100001,"archivedAt":"2026-12-01T10:00:00"}]`,
+			"Du hast aktuell keine Kurse in StudyAtrium angelegt."},
 		{"older server without courses", "de-DE", `{}`, `[]`, "Du hast aktuell keine Kurse in StudyAtrium angelegt."},
 	}
 	for _, tc := range tests {

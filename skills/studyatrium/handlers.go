@@ -78,12 +78,14 @@ func (e *env) courses() ports.SkillResponse {
 }
 
 // programModules answers the course question on a server whose summary has no current
-// semester: the number of modules in the active program's catalogue.
+// semester: the number of modules in the active program's catalogue. Archived courses (a
+// server since 5.0.0 lists them with archivedAt set) are no longer modules the user takes.
 func (e *env) programModules() ports.SkillResponse {
-	courses, err := getObjects(e, "/api/courses", nil)
+	all, err := getObjects(e, "/api/courses", nil)
 	if err != nil {
 		return e.failed(err)
 	}
+	courses := slices.DeleteFunc(slices.Clone(all), func(c object) bool { return truthy(c["archivedAt"]) })
 	if len(courses) == 0 {
 		return e.answer(e.t.CoursesNone)
 	}
@@ -232,7 +234,10 @@ func (e *env) programProgress() ports.SkillResponse {
 		if !ok {
 			return e.failed(errUnavailable)
 		}
-		params, name = url.Values{"program": {param}}, textOr(program, "name", query)
+		if param != "" {
+			params = url.Values{"program": {param}}
+		}
+		name = textOr(program, "name", query)
 	}
 
 	summary, err := getObject(e, summaryPath, params)
@@ -256,11 +261,13 @@ func (e *env) programProgress() ports.SkillResponse {
 }
 
 // programParam is the summary's program parameter for a program id from the server's JSON (a
-// number, or a numeric string): its id, or "0" for the built-in program, which has no id and
-// which program=0 resolves on the server whichever program is active.
+// number, or a numeric string): its id as text, or "" for a program without an id, which asks
+// for no parameter at all (the account's active program). Every program has an id since
+// StudyAtrium 5.0.0; only an older server lists its built-in program without one. program=0 is
+// not an answer for it: since 5.0.0 that resolves to no program, and an empty summary.
 func programParam(v any) (string, bool) {
 	if v == nil {
-		return "0", true
+		return "", true
 	}
 	id, ok := truncate(v)
 	if s, isString := v.(string); isString {
