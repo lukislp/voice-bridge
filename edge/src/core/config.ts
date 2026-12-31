@@ -66,7 +66,7 @@ function parseTimeout(value: unknown, problems: string[]): number {
  */
 export function parseConfig(input: unknown): AppConfig {
   const problems: string[] = [];
-  let raw: unknown = input;
+  let raw = input;
   if (typeof input === "string") {
     try {
       raw = JSON.parse(input);
